@@ -1,0 +1,241 @@
+# Sistem Manajemen Kost & Kontrakan
+
+Fondasi aplikasi manajemen kost/kontrakan berbasis **Laravel 11**, **Laravel Breeze** (Blade + Alpine.js), **Tailwind CSS**, dan **MySQL**.
+
+## Kebutuhan
+
+- PHP ≥ 8.2 (ekstensi `pdo_mysql`, `mbstring`, `openssl`, `curl`, `zip`, `fileinfo`, `dom`, `xml`)
+- Node.js ≥ 18 dan npm
+- MySQL ≥ 8.0
+
+> Catatan lingkungan saat ini: PHP bawaan XAMPP adalah 8.0 dan **tidak kompatibel** dengan Laravel 11. Gunakan PHP 8.2+ yang tersedia, misalnya `C:\laragon\bin\php\php-8.3.30-Win32-vs16-x64\php.exe`, untuk seluruh perintah Artisan/Composer.
+
+## Instalasi
+
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
+```
+
+Buat database MySQL:
+
+```sql
+CREATE DATABASE IF NOT EXISTS kost_kontrakan
+  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+```
+
+Sesuaikan `DB_*` di `.env` (default: `kost_kontrakan` / `root` / tanpa password), lalu:
+
+```bash
+php artisan migrate:fresh --seed
+npm install
+npm run build
+php artisan serve
+```
+
+## Akun default (dari seeder)
+
+| Role | Email | Password |
+| --- | --- | --- |
+| `admin` (Pemilik Kost) | `admin@kost.test` | `password` |
+| `tenant` (Penghuni) | `penghuni@kost.test` | `password` |
+
+Seeder juga membuat 1 properti ("Kost Melati") dan 5 kamar dengan status `occupied`, `available`, `booked`, `maintenance`, `available`.
+
+## Autentikasi & role
+
+- `users.role`: enum `admin` / `tenant` (default `tenant`).
+- Middleware `role` (alias untuk `App\Http\Middleware\EnsureUserHasRole`), contoh: `->middleware('role:admin')`.
+- Setelah login, pengguna diarahkan ke `/admin/dashboard` atau `/tenant/dashboard` sesuai role; `/dashboard` juga melakukan redirect yang sama.
+- Pendaftaran baru otomatis berrole `tenant`.
+
+## Halaman Publik
+
+`/` menampilkan katalog kamar berstatus `available` (nama properti, tipe, harga, dan fasilitas). Tombol **Booking via WhatsApp** mengarah ke `https://wa.me/<nomor>?text=...`; nomor diatur lewat `WHATSAPP_BOOKING_NUMBER` di `.env`.
+
+## Modul Admin
+
+Seluruh halaman admin berada di prefix `/admin` dan dilindungi middleware `auth`, `verified`, dan `role:admin`.
+
+| Fitur | Halaman / rute |
+| --- | --- |
+| Dashboard | `/admin/dashboard` — ringkasan kamar terisi/kosong, pemasukan & pengeluaran bulan berjalan, laba bersih, dan daftar tagihan jatuh tempo/menunggak |
+| Properti | `/admin/properties` — CRUD properti |
+| Kamar | `/admin/properties/{property}/rooms` — CRUD kamar, harga sewa, fasilitas, dan status (tersedia cepat lewat dropdown) |
+| Penghuni | `/admin/tenants` — daftar penghuni |
+| Kontrak | `/admin/contracts` — daftar, tambah, edit, dan akhiri kontrak |
+| Tagihan | `/admin/invoices` — generate tagihan bulanan, edit biaya tambahan, tandai lunas |
+| Pengeluaran | `/admin/expenses` — CRUD pengeluaran per properti |
+| Komplain | `/admin/complaints` — lihat laporan penghuni, ubah status (`pending` → `in_progress` → `resolved`), dan beri tanggapan |
+| Laporan | `/admin/reports` — arus kas bulanan + export CSV |
+
+Catatan perilaku:
+
+- Mendaftarkan penghuni baru otomatis membuat akun `tenant`, menyimpan foto KTP ke `storage/app/public/ktp`, dan mengubah kamar terpilih menjadi `occupied`.
+- "Generate Tagihan Bulan Ini" hanya membuat tagihan untuk kontrak `active`. Duplikasi dicegah berdasarkan kombinasi `contract_id` + `billing_month`.
+- Biaya tambahan (listrik, air, sampah, denda) dapat ditambahkan sebelum tagihan dibayar; total dihitung ulang otomatis. Tagihan yang sudah lunas tidak dapat diubah.
+- Mengakhiri kontrak mengembalikan kamar ke status `available` (jika tidak ada kontrak aktif lain pada kamar tersebut).
+- Export CSV menggunakan UTF-8 BOM agar terbaca benar di Excel.
+
+Jalankan sekali setelah instalasi untuk mengaktifkan foto KTP:
+
+```bash
+php artisan storage:link
+```
+
+Jalankan seluruh pengujian dengan:
+
+```bash
+php artisan test
+```
+
+## Portal Penghuni
+
+Halaman di prefix `/tenant` (middleware `role:tenant`):
+
+| Fitur | Halaman |
+| --- | --- |
+| Dashboard | `/tenant/dashboard` — info kamar yang ditempati, alamat properti, periode sewa, sisa masa sewa (hari), ringkasan tagihan, dan komplain aktif |
+| Tagihan | `/tenant/invoices` — riwayat lengkap tagihan beserta rincian biaya dasar, biaya tambahan, dan status |
+| Komplain | `/tenant/complaints` — daftar laporan dengan status terkini + tanggapan admin |
+| Lapor kerusakan | `/tenant/complaints/create` — form judul, deskripsi, dan upload foto (JPG/PNG, maks. 2 MB) |
+
+Laporan akan otomatis melekat pada kamar dari kontrak `active` penghuni. Jika tidak ada kontrak aktif, pengiriman laporan ditolak. Foto disimpan di `storage/app/public/complaints`.
+
+## Pembayaran Midtrans Snap (Sandbox)
+
+Variabel `.env` yang diperlukan:
+
+```dotenv
+MIDTRANS_SERVER_KEY=SB-Mid-server-...
+MIDTRANS_CLIENT_KEY=SB-Mid-client-...
+MIDTRANS_IS_PRODUCTION=false
+```
+
+- Tombol **Bayar Sekarang** pada invoice `unpaid`/`overdue` memanggil `MidtransService::createSnapTransaction()`, menyimpan `midtrans_order_id` + `midtrans_snap_token`, lalu menampilkan popup Snap (QRIS / Virtual Account) memakai `snap.js` sandbox.
+- Webhook: `POST /midtrans/webhook` (tanpa auth/CSRF). Signature diverifikasi dengan `sha512(order_id + status_code + gross_amount + server_key)`.
+- Status `settlement` atau `capture` (dengan `fraud_status=accept`) membuat invoice menjadi `paid` dan mengisi `paid_at`. Webhook bersifat idempoten: notifikasi duplikat tidak mengirim WA lagi.
+- Set `MIDTRANS_IS_PRODUCTION=true` untuk memakai endpoint `app.midtrans.com`. Setting ini dapat ditimpa via `MIDTRANS_SNAP_URL` dan `MIDTRANS_SNAP_JS_URL`.
+
+Untuk sandbox, daftarkan URL webhook di Midtrans Dashboard → Settings → Configuration dengan `https://<domain-anda>/midtrans/webhook`.
+
+## Notifikasi WhatsApp (Fonnte)
+
+Variabel `.env`:
+
+```dotenv
+FONNTE_TOKEN=token-fonnte-anda
+FONNTE_ENABLED=true
+```
+
+`WhatsAppService` memakai `Http::withHeaders(['Authorization' => token])->post(...)` ke `https://api.fonnte.com/send` (dapat diganti lewat `FONNTE_ENDPOINT`). Jika token kosong/disabled, service hanya mencatat log dan tidak memblokir alur aplikasi — aman untuk lokal.
+
+Pesan dikirim otomatis saat:
+
+1. Tagihan baru terbit (`InvoiceGenerator`, setelah transaksi DB committed).
+2. Pengingat H-3 jatuh tempo lewat perintah:
+
+   ```bash
+   php artisan invoices:remind
+   # opsi: --days=3 --month=2026-11
+   ```
+
+3. Pembayaran Midtrans lunas (dari webhook).
+
+Nomor tujuan diambil dari `users.phone` (kolom baru saat mendaftarkan penghuni), dengan fallback ke `emergency_contact` pada kontrak. Nomor dinormalisasi ke format `62...`.
+
+## Struktur utama
+
+| Bagian | Lokasi |
+| --- | --- |
+| Migration | `database/migrations/` |
+| Seeder | `database/seeders/UserSeeder.php`, `PropertySeeder.php` |
+| Model & relasi | `app/Models/` (`User`, `Property`, `Room`, `Contract`, `Invoice`, `Complaint`, `Expense`) |
+| Middleware role | `app/Http/Middleware/EnsureUserHasRole.php` |
+| Route | `routes/web.php` |
+| Dashboard & portal | `resources/views/dashboards/`, `resources/views/tenant/` |
+| Katalog publik | `app/Http/Controllers/HomeController.php`, `resources/views/home.blade.php` |
+| Service | `app/Services/InvoiceGenerator.php`, `MidtransService.php`, `WhatsAppService.php` |
+| Webhook | `app/Http/Controllers/MidtransWebhookController.php` |
+| Artisan command | `app/Console/Commands/InvoiceReminderCommand.php` |
+| Konfigurasi gateway | `config/midtrans.php`, `config/whatsapp.php` |
+
+## Status enum
+
+- `rooms.status`: `available`, `occupied`, `booked`, `maintenance`
+- `contracts.status`: `active`, `ended`
+- `invoices.status`: `unpaid`, `paid`, `overdue`
+- `complaints.status`: `pending`, `in_progress`, `resolved`
+
+`invoices.billing_month` disimpan sebagai tanggal dengan hari `01` untuk mewakili bulan tagihan.
+
+---
+
+<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+
+<p align="center">
+<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
+<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
+<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
+<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
+</p>
+
+## About Laravel
+
+Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+
+- [Simple, fast routing engine](https://laravel.com/docs/routing).
+- [Powerful dependency injection container](https://laravel.com/docs/container).
+- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
+- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
+- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
+- [Robust background job processing](https://laravel.com/docs/queues).
+- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+
+Laravel is accessible, powerful, and provides tools required for large, robust applications.
+
+## Learning Laravel
+
+Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+
+You may also try the [Laravel Bootcamp](https://bootcamp.laravel.com), where you will be guided through building a modern Laravel application from scratch.
+
+If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+
+## Laravel Sponsors
+
+We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+
+### Premium Partners
+
+- **[Vehikl](https://vehikl.com/)**
+- **[Tighten Co.](https://tighten.co)**
+- **[WebReinvent](https://webreinvent.com/)**
+- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
+- **[64 Robots](https://64robots.com)**
+- **[Curotec](https://www.curotec.com/services/technologies/laravel/)**
+- **[Cyber-Duck](https://cyber-duck.co.uk)**
+- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
+- **[Jump24](https://jump24.co.uk)**
+- **[Redberry](https://redberry.international/laravel/)**
+- **[Active Logic](https://activelogic.com)**
+- **[byte5](https://byte5.de)**
+- **[OP.GG](https://op.gg)**
+
+## Contributing
+
+Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+
+## Code of Conduct
+
+In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+
+## Security Vulnerabilities
+
+If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+
+## License
+
+The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+# laravel-kost-management
