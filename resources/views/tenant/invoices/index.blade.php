@@ -1,0 +1,103 @@
+<x-app-layout>
+    <x-slot name="header">
+        <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div>
+                <p class="text-xs font-semibold uppercase tracking-wider text-accent">Pembayaran</p>
+                <h1 class="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Riwayat Tagihan</h1>
+            </div>
+            <a href="{{ route('tenant.dashboard') }}" class="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 transition-colors hover:text-slate-900">
+                <x-ui.icon name="arrow-left" class="h-4 w-4" />
+                Kembali ke Beranda
+            </a>
+        </div>
+    </x-slot>
+
+    <div class="space-y-6">
+        @include('admin.partials.messages')
+
+        @if (request('payment') || session('payment'))
+            <div class="flex items-start gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-3.5 text-slate-800" role="alert">
+                <x-ui.icon name="check" class="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <p class="text-sm leading-relaxed">
+                    {{ (request('payment') ?: session('payment')) === 'success' ? 'Pembayaran berhasil diproses. Status tagihan akan diperbarui setelah notifikasi pembayaran diterima.' : 'Pembayaran dibatalkan atau masih menunggu konfirmasi.' }}
+                </p>
+            </div>
+        @endif
+
+        <div class="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center">
+            <div>
+                <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Belum Dibayar</p>
+                <p class="mt-2 text-3xl font-bold tracking-tight tabular-nums {{ $unpaidAmount > 0 ? 'text-red-600' : 'text-slate-900' }} sm:text-4xl">
+                    {{ rupiah($unpaidAmount) }}
+                </p>
+                <p class="mt-1 text-xs text-slate-500">Termasuk tagihan yang sudah melewati jatuh tempo</p>
+            </div>
+            <div class="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-blue-50 text-[#254EDB]">
+                <x-ui.icon name="receipt" class="h-6 w-6" />
+            </div>
+        </div>
+
+        @if ($invoices->isEmpty())
+            <x-ui.empty message="Belum ada tagihan untuk akun Anda." />
+        @else
+            <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
+                @foreach ($invoices as $invoice)
+                    <article class="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-colors hover:border-slate-300">
+                        <div>
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="min-w-0">
+                                    <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">{{ $invoice->billing_month->translatedFormat('F Y') }}</p>
+                                    <h2 class="mt-1 text-lg font-bold tracking-tight text-slate-900">{{ $invoice->invoice_number }}</h2>
+                                    <p class="mt-1 text-xs text-slate-500">
+                                        Kamar {{ $invoice->contract->room->room_number }} &middot; {{ $invoice->contract->room->property->name }}
+                                    </p>
+                                </div>
+                                <x-ui.badge :tone="$invoice->isPaid() ? 'live' : ($invoice->status === 'overdue' ? 'alert' : 'warn')">
+                                    {{ $invoice->isPaid() ? 'Lunas' : Str::headline($invoice->status) }}
+                                </x-ui.badge>
+                            </div>
+
+                            <dl class="mt-5 grid grid-cols-2 gap-4 rounded-xl bg-slate-50 p-4 text-xs">
+                                <div>
+                                    <dt class="font-medium text-slate-500">Sewa dasar</dt>
+                                    <dd class="mt-1 font-semibold text-slate-900 tabular-nums">{{ rupiah($invoice->base_amount) }}</dd>
+                                </div>
+                                <div>
+                                    <dt class="font-medium text-slate-500">Biaya tambahan</dt>
+                                    <dd class="mt-1 font-semibold text-slate-900 tabular-nums">{{ rupiah($invoice->additional_fee) }}</dd>
+                                </div>
+                                @if ($invoice->additional_fee > 0 && $invoice->additional_note)
+                                    <div class="col-span-2 border-t border-slate-200/70 pt-2.5">
+                                        <dt class="font-medium text-slate-500">Keterangan</dt>
+                                        <dd class="mt-1 text-slate-700">{{ $invoice->additional_note }}</dd>
+                                    </div>
+                                @endif
+                            </dl>
+                        </div>
+
+                        <div class="mt-5 flex flex-wrap items-end justify-between gap-4 border-t border-slate-100 pt-4">
+                            <div>
+                                <p class="text-xs font-medium text-slate-500">Total tagihan</p>
+                                <p class="mt-0.5 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">{{ rupiah($invoice->total_amount) }}</p>
+                                <p class="mt-1 text-xs text-slate-500">Jatuh tempo {{ $invoice->due_date->format('d M Y') }}</p>
+                            </div>
+                            @if ($invoice->isPaid())
+                                <span class="text-xs font-medium text-accent">
+                                    Dibayar {{ $invoice->paid_at?->format('d M Y H:i') }}
+                                </span>
+                            @else
+                                <form method="POST" action="{{ route('tenant.invoices.pay', $invoice) }}">
+                                    @csrf
+                                    <x-ui.button type="submit">
+                                        Bayar Sekarang
+                                        <x-ui.icon name="arrow-right" class="h-4 w-4" />
+                                    </x-ui.button>
+                                </form>
+                            @endif
+                        </div>
+                    </article>
+                @endforeach
+            </div>
+        @endif
+    </div>
+</x-app-layout>

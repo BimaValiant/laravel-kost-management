@@ -1,0 +1,70 @@
+﻿<x-app-layout>
+    <x-slot name="header">
+        <h1 class="display text-4xl leading-none sm:text-5xl">Kontrak {{ $contract->user->name }}</h1>
+    </x-slot>
+
+    <div class="max-w-4xl space-y-6">
+        @include('admin.partials.messages')
+
+        <form method="POST" action="{{ route('admin.contracts.update', $contract) }}" enctype="multipart/form-data" class="space-y-6">
+            @csrf
+            @method('PUT')
+
+            <section class="panel p-5 sm:p-8">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-5">
+                    <div class="flex items-center gap-3">
+                        <span class="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">01</span>
+                        <h2 class="display text-2xl">Data kontrak</h2>
+                    </div>
+                    @if ($contract->ktp_photo_path)
+                        <a href="{{ route('files.show', ['type' => 'ktp', 'filename' => basename($contract->ktp_photo_path)]) }}" target="_blank" class="text-xs font-semibold text-[#254EDB] transition-colors hover:text-[#1E40AF]">Lihat KTP saat ini</a>
+                    @endif
+                </div>
+
+                <div class="mt-7 grid grid-cols-1 gap-6 sm:grid-cols-2">
+                    <x-ui.field label="Kamar" for="room_id" class="sm:col-span-2" hint="Kamar tujuan harus berstatus available jika berbeda dari kamar saat ini.">
+                        <select id="room_id" name="room_id" required class="field">
+                            @foreach ($rooms as $room)
+                                <option value="{{ $room->id }}" @selected(old('room_id', $contract->room_id) == $room->id)>
+                                    {{ $room->property->name }} &mdash; {{ $room->room_number }} ({{ Str::headline($room->status) }})
+                                </option>
+                            @endforeach
+                        </select>
+                    </x-ui.field>
+
+                    <x-ui.field label="Tanggal mulai sewa" for="start_date">
+                        <input type="date" id="start_date" name="start_date" value="{{ old('start_date', $contract->start_date->toDateString()) }}" required class="field">
+                    </x-ui.field>
+                    <x-ui.field label="Tanggal selesai sewa" for="end_date">
+                        <input type="date" id="end_date" name="end_date" value="{{ old('end_date', $contract->end_date->toDateString()) }}" required class="field">
+                    </x-ui.field>
+                    <x-ui.field label="Jatuh tempo tiap bulan" for="due_day">
+                        <select id="due_day" name="due_day" required class="field">
+                            @for ($day = 1; $day <= 31; $day++)
+                                <option value="{{ $day }}" @selected(old('due_day', $contract->due_day) == $day)>Tanggal {{ $day }}</option>
+                            @endfor
+                        </select>
+                    </x-ui.field>
+                    <x-ui.field label="Status kontrak" for="status">
+                        <select id="status" name="status" required class="field">
+                            @foreach ($statuses as $status)
+                                <option value="{{ $status }}" @selected(old('status', $contract->status) === $status)>{{ Str::headline($status) }}</option>
+                            @endforeach
+                        </select>
+                    </x-ui.field>
+                    <x-ui.field label="Kontak darurat" for="emergency_contact" class="sm:col-span-2">
+                        <input type="text" id="emergency_contact" name="emergency_contact" value="{{ old('emergency_contact', $contract->emergency_contact) }}" required class="field">
+                    </x-ui.field>
+                    <x-ui.field label="Ganti foto KTP (opsional)" for="ktp_photo" class="sm:col-span-2">
+                        <input type="file" id="ktp_photo" name="ktp_photo" accept="image/*" class="field file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-xs file:font-semibold file:text-[#254EDB] hover:file:bg-blue-100">
+                    </x-ui.field>
+                </div>
+            </section>
+
+            <div class="flex flex-wrap items-center gap-4 border-t border-line pt-6">
+                <x-ui.button type="submit">Simpan perubahan <x-ui.icon name="arrow-right" /></x-ui.button>
+                <a href="{{ route('admin.contracts.index') }}" class="link text-xs">Batal</a>
+            </div>
+        </form>
+    </div>
+</x-app-layout>

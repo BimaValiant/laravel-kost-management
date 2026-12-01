@@ -38,8 +38,10 @@ php artisan serve
 
 | Role | Email | Password |
 | --- | --- | --- |
-| `admin` (Pemilik Kost) | `admin@kost.test` | `password` |
-| `tenant` (Penghuni) | `penghuni@kost.test` | `password` |
+| `admin` (Pemilik Kost) | `admin@kost.test` | `SEED_ADMIN_PASSWORD` (default lokal: `password`) |
+| `tenant` (Penghuni) | `penghuni@kost.test` | `SEED_TENANT_PASSWORD` (default lokal: `password`) |
+
+> Password `password` hanya untuk pengembangan lokal. Sebelum deploy, isi `SEED_ADMIN_PASSWORD` dan `SEED_TENANT_PASSWORD` di `.env` dengan password yang kuat.
 
 Seeder juga membuat 1 properti ("Kost Melati") dan 5 kamar dengan status `occupied`, `available`, `booked`, `maintenance`, `available`.
 
@@ -78,11 +80,7 @@ Catatan perilaku:
 - Mengakhiri kontrak mengembalikan kamar ke status `available` (jika tidak ada kontrak aktif lain pada kamar tersebut).
 - Export CSV menggunakan UTF-8 BOM agar terbaca benar di Excel.
 
-Jalankan sekali setelah instalasi untuk mengaktifkan foto KTP:
-
-```bash
-php artisan storage:link
-```
+Foto KTP dan foto komplain disimpan di disk privat `storage/app/private` dan **tidak** diekspos lewat `/storage/...`. File hanya bisa dibuka melalui rute `/files/{ktp|complaints}/{filename}` oleh admin atau pemilik file (middleware `auth`, `verified`). `php artisan storage:link` tidak diperlukan untuk kedua jenis upload ini.
 
 Jalankan seluruh pengujian dengan:
 
@@ -101,7 +99,7 @@ Halaman di prefix `/tenant` (middleware `role:tenant`):
 | Komplain | `/tenant/complaints` — daftar laporan dengan status terkini + tanggapan admin |
 | Lapor kerusakan | `/tenant/complaints/create` — form judul, deskripsi, dan upload foto (JPG/PNG, maks. 2 MB) |
 
-Laporan akan otomatis melekat pada kamar dari kontrak `active` penghuni. Jika tidak ada kontrak aktif, pengiriman laporan ditolak. Foto disimpan di `storage/app/public/complaints`.
+Laporan akan otomatis melekat pada kamar dari kontrak `active` penghuni. Jika tidak ada kontrak aktif, pengiriman laporan ditolak. Foto disimpan di `storage/app/private/complaints` dan hanya bisa dibuka oleh admin atau pemilik laporan.
 
 ## Pembayaran Midtrans Snap (Sandbox)
 
@@ -144,6 +142,13 @@ Pesan dikirim otomatis saat:
 3. Pembayaran Midtrans lunas (dari webhook).
 
 Nomor tujuan diambil dari `users.phone` (kolom baru saat mendaftarkan penghuni), dengan fallback ke `emergency_contact` pada kontrak. Nomor dinormalisasi ke format `62...`.
+
+## Keamanan & push ke GitHub
+
+- `.env`, seluruh `.env.*` kecuali `.env.example`, `database/*.sqlite`, dump `.sql`, log, dan file upload privat sudah masuk `.gitignore`. Jangan pernah memaksa commit file tersebut dengan `git add -f`.
+- `.env.example` sengaja berisi kredensial kosong. Isi kredensial asli hanya di `.env` lokal/server.
+- Sebelum deploy ke server publik: set `APP_DEBUG=false`, `APP_ENV=production`, generate `APP_KEY`, dan ganti password seeder lewat `SEED_ADMIN_PASSWORD` / `SEED_TENANT_PASSWORD`.
+- Foto KTP dan komplain tidak bisa diakses langsung dari URL `/storage/...`, hanya lewat rute terotentikasi `/files/...`.
 
 ## Struktur utama
 
