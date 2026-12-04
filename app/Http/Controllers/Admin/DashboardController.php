@@ -43,6 +43,25 @@ class DashboardController extends Controller
             ->limit(10)
             ->get();
 
+        $monthlyCashflow = collect(range(5, 0))->map(function (int $monthsAgo) use ($now) {
+            $month = $now->copy()->startOfMonth()->subMonths($monthsAgo);
+            $start = $month->copy()->startOfMonth();
+            $end = $month->copy()->endOfMonth();
+
+            $monthIncome = (float) Invoice::where('status', Invoice::STATUS_PAID)
+                ->whereBetween('paid_at', [$start, $end])
+                ->sum('total_amount');
+
+            $monthExpense = (float) Expense::whereBetween('expense_date', [$start, $end])
+                ->sum('amount');
+
+            return [
+                'label' => $month->translatedFormat('M Y'),
+                'income' => $monthIncome,
+                'expense' => $monthExpense,
+            ];
+        })->values();
+
         return view('admin.dashboard', [
             'totalRooms' => $roomStatuses->sum(),
             'occupiedRooms' => $roomStatuses->get(Room::STATUS_OCCUPIED, 0),
@@ -55,6 +74,7 @@ class DashboardController extends Controller
             'activeContracts' => Contract::where('status', Contract::STATUS_ACTIVE)->count(),
             'tenantCount' => User::where('role', User::ROLE_TENANT)->count(),
             'overdueInvoices' => $overdueInvoices,
+            'monthlyCashflow' => $monthlyCashflow,
             'currentMonth' => $now,
         ]);
     }

@@ -5,10 +5,15 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StoreContractRequest;
 use App\Http\Requests\Admin\UpdateContractRequest;
+use App\Models\AuditLog;
+use App\Models\Booking;
 use App\Models\Contract;
+use App\Models\Property;
 use App\Models\Room;
 use App\Models\User;
+use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -16,23 +21,58 @@ use Illuminate\View\View;
 
 class ContractController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
+        $search = trim((string) $request->string('search'));
+        $status = $request->string('status')->toString();
+        $propertyId = $request->integer('property_id');
+
+        $contracts = Contract::with(['user', 'room.property'])
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($inner) use ($search) {
+                    $inner->whereHas('user', fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))
+                        ->orWhereHas('room', fn ($q) => $q->where('room_number', 'like', "%{$search}%"))
+                        ->orWhereHas('room.property', fn ($q) => $q->where('name', 'like', "%{$search}%"));
+                });
+            })
+            ->when(in_array($status, Contract::STATUSES, true), fn ($query) => $query->where('status', $status))
+            ->when($propertyId, fn ($query) => $query->whereHas('room', fn ($q) => $q->where('property_id', $propertyId)))
+            ->latest('start_date')
+            ->paginate(20)
+            ->withQueryString();
+
         return view('admin.contracts.index', [
-            'contracts' => Contract::with(['user', 'room.property'])
-                ->latest('start_date')
-                ->paginate(20),
+            'contracts' => $contracts,
+            'search' => $search,
+            'status' => $status,
+            'propertyId' => $propertyId,
+            'properties' => Property::orderBy('name')->get(['id', 'name']),
+            'statuses' => Contract::STATUSES,
         ]);
     }
 
-    public function create(): View
+    public function create(Request $request): View
     {
+        $booking = $request->filled('booking_id')
+            ? Booking::with('room.property')
+                ->whereKey($request->integer('booking_id'))
+                ->where('status', Booking::STATUS_APPROVED)
+                ->first()
+            : null;
+
+        $rooms = Room::where('status', Room::STATUS_AVAILABLE)
+            ->with('property')
+            ->orderBy('room_number')
+            ->get();
+
+        if ($booking && $booking->room && $booking->room->status === Room::STATUS_BOOKED && ! $rooms->contains('id', $booking->room_id)) {
+            $rooms->prepend($booking->room);
+        }
+
         return view('admin.contracts.create', [
-            'rooms' => Room::where('status', Room::STATUS_AVAILABLE)
-                ->with('property')
-                ->orderBy('room_number')
-                ->get(),
+            'rooms' => $rooms,
             'statuses' => Contract::STATUSES,
+            'booking' => $booking,
         ]);
     }
 
@@ -40,9 +80,21 @@ class ContractController extends Controller
     {
         $data = $request->validated();
 
-        DB::transaction(function () use ($data, $request) {
+        $contract = DB::transaction(function () use ($data, $request) {
+            $booking = ! empty($data['booking_id'])
+                ? Booking::whereKey($data['booking_id'])
+                    ->where('status', Booking::STATUS_APPROVED)
+                    ->lockForUpdate()
+                    ->first()
+                : null;
+
+            $allowedStatuses = [Room::STATUS_AVAILABLE];
+            if ($booking && $booking->room_id === (int) $data['room_id']) {
+                $allowedStatuses[] = Room::STATUS_BOOKED;
+            }
+
             $room = Room::whereKey($data['room_id'])
-                ->where('status', Room::STATUS_AVAILABLE)
+                ->whereIn('status', $allowedStatuses)
                 ->lockForUpdate()
                 ->first();
 
@@ -63,9 +115,10 @@ class ContractController extends Controller
                 'email_verified_at' => now(),
             ]);
 
-            Contract::create([
+            $contract = Contract::create([
                 'user_id' => $user->id,
                 'room_id' => $room->id,
+                'rent_amount' => $room->price_monthly,
                 'start_date' => $data['start_date'],
                 'end_date' => $data['end_date'],
                 'due_day' => $data['due_day'],
@@ -77,7 +130,19 @@ class ContractController extends Controller
             if ($data['status'] === Contract::STATUS_ACTIVE) {
                 $room->update(['status' => Room::STATUS_OCCUPIED]);
             }
+
+            return $contract;
         });
+
+        $contract->loadMissing('user', 'room');
+
+        AuditLogger::record(
+            AuditLog::EVENT_CONTRACT_CREATED,
+            $contract,
+            "Kontrak #{$contract->id} untuk {$contract->user->name} dibuat.",
+            [],
+            $this->contractSnapshot($contract),
+        );
 
         return redirect()->route('admin.contracts.index')
             ->with('success', 'Penghuni dan kontrak berhasil didaftarkan. Kamar kini berstatus occupied.');
@@ -95,48 +160,87 @@ class ContractController extends Controller
     public function update(UpdateContractRequest $request, Contract $contract): RedirectResponse
     {
         $data = $request->validated();
+        $before = $this->contractSnapshot($contract);
 
-        DB::transaction(function () use ($data, $contract, $request) {
-            $oldRoom = $contract->room;
-            $newRoom = Room::whereKey($data['room_id'])->lockForUpdate()->firstOrFail();
-
-            if ($newRoom->id !== $oldRoom->id && $newRoom->status !== Room::STATUS_AVAILABLE) {
-                throw ValidationException::withMessages([
-                    'room_id' => 'Kamar tujuan tidak tersedia. Pilih kamar berstatus available.',
-                ]);
+        if ($request->hasFile('ktp_photo')) {
+            if ($contract->ktp_photo_path) {
+                Storage::disk('local')->delete($contract->ktp_photo_path);
             }
 
-            if ($request->hasFile('ktp_photo')) {
-                if ($contract->ktp_photo_path) {
-                    Storage::disk('local')->delete($contract->ktp_photo_path);
-                }
+            $data['ktp_photo_path'] = $request->file('ktp_photo')->store('ktp', 'local');
+        }
 
-                $data['ktp_photo_path'] = $request->file('ktp_photo')->store('ktp', 'local');
-            }
+        $contract->update($data);
+        $contract->loadMissing('user');
 
-            $contract->update($data);
+        $changes = $this->changedValues($before, $this->contractSnapshot($contract->fresh()));
 
-            if ($newRoom->id !== $oldRoom->id && $data['status'] === Contract::STATUS_ACTIVE) {
-                $oldRoom->update(['status' => Room::STATUS_AVAILABLE]);
-            }
-
-            if ($data['status'] === Contract::STATUS_ACTIVE) {
-                $newRoom->update(['status' => Room::STATUS_OCCUPIED]);
-            } elseif (! Contract::where('room_id', $newRoom->id)
-                ->where('status', Contract::STATUS_ACTIVE)
-                ->exists()) {
-                $newRoom->update(['status' => Room::STATUS_AVAILABLE]);
-            }
-        });
+        AuditLogger::record(
+            AuditLog::EVENT_CONTRACT_UPDATED,
+            $contract,
+            "Kontrak #{$contract->id} untuk {$contract->user->name} diperbarui.",
+            $changes['old'],
+            $changes['new'],
+        );
 
         return redirect()->route('admin.contracts.index')
             ->with('success', 'Kontrak berhasil diperbarui.');
     }
 
+    public function extend(Request $request, Contract $contract): RedirectResponse
+    {
+        if (! $contract->isActive()) {
+            return back()->with('error', 'Hanya kontrak aktif yang dapat diperpanjang.');
+        }
+
+        $data = $request->validate([
+            'duration' => ['required', 'in:1_month,3_months,6_months,1_year'],
+        ]);
+
+        $currentEnd = $contract->end_date->copy();
+        $durationLabel = match ($data['duration']) {
+            '1_month' => '+1 bulan',
+            '3_months' => '+3 bulan',
+            '6_months' => '+6 bulan',
+            '1_year' => '+1 tahun',
+        };
+        $newEnd = match ($data['duration']) {
+            '1_month' => $currentEnd->addMonth(),
+            '3_months' => $currentEnd->addMonths(3),
+            '6_months' => $currentEnd->addMonths(6),
+            '1_year' => $currentEnd->addYear(),
+        };
+
+        $oldEndDate = $contract->end_date->toDateString();
+        $contract->update(['end_date' => $newEnd->toDateString()]);
+        $contract->loadMissing('user');
+
+        AuditLogger::record(
+            AuditLog::EVENT_CONTRACT_EXTENDED,
+            $contract,
+            "Masa sewa kontrak #{$contract->id} ({$contract->user->name}) diperpanjang {$durationLabel} hingga {$newEnd->translatedFormat('d M Y')}.",
+            ['end_date' => $oldEndDate],
+            ['end_date' => $newEnd->toDateString(), 'duration' => $data['duration']],
+        );
+
+        return back()->with('success', 'Masa sewa berhasil diperpanjang hingga '.$newEnd->translatedFormat('d M Y').'.');
+    }
+
     public function end(Contract $contract): RedirectResponse
     {
-        DB::transaction(function () use ($contract) {
-            $contract->update(['status' => Contract::STATUS_ENDED]);
+        if (! $contract->isActive()) {
+            return back()->with('error', 'Kontrak ini sudah berakhir.');
+        }
+
+        $oldStatus = $contract->status;
+        $oldEndDate = $contract->end_date->toDateString();
+        $roomStatus = null;
+
+        DB::transaction(function () use ($contract, &$roomStatus) {
+            $contract->update([
+                'status' => Contract::STATUS_ENDED,
+                'end_date' => now()->toDateString(),
+            ]);
 
             $room = $contract->room;
 
@@ -145,8 +249,60 @@ class ContractController extends Controller
                 ->exists()) {
                 $room->update(['status' => Room::STATUS_AVAILABLE]);
             }
+
+            $roomStatus = $room->status;
         });
 
+        $contract->refresh()->loadMissing('user', 'room');
+
+        AuditLogger::record(
+            AuditLog::EVENT_CONTRACT_ENDED,
+            $contract,
+            "Kontrak #{$contract->id} ({$contract->user->name}) diakhiri. Kamar {$contract->room->room_number} berstatus {$roomStatus}.",
+            ['status' => $oldStatus, 'end_date' => $oldEndDate],
+            ['status' => $contract->status, 'end_date' => $contract->end_date->toDateString(), 'room_status' => $roomStatus],
+        );
+
         return back()->with('success', 'Kontrak diakhiri dan kamar kembali tersedia.');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function contractSnapshot(Contract $contract): array
+    {
+        return [
+            'user_id' => $contract->user_id,
+            'room_id' => $contract->room_id,
+            'rent_amount' => $contract->rent_amount,
+            'start_date' => $contract->start_date?->toDateString(),
+            'end_date' => $contract->end_date?->toDateString(),
+            'due_day' => $contract->due_day,
+            'emergency_contact' => $contract->emergency_contact,
+            'ktp_photo_path' => $contract->ktp_photo_path,
+            'status' => $contract->status,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $before
+     * @param  array<string, mixed>  $after
+     * @return array{old: array<string, mixed>, new: array<string, mixed>}
+     */
+    private function changedValues(array $before, array $after): array
+    {
+        $old = [];
+        $new = [];
+
+        foreach ($after as $key => $value) {
+            $previous = $before[$key] ?? null;
+
+            if ($previous != $value) {
+                $old[$key] = $previous;
+                $new[$key] = $value;
+            }
+        }
+
+        return ['old' => $old, 'new' => $new];
     }
 }

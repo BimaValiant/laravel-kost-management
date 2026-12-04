@@ -51,6 +51,7 @@ Seeder juga membuat 1 properti ("Kost Melati") dan 5 kamar dengan status `occupi
 - Middleware `role` (alias untuk `App\Http\Middleware\EnsureUserHasRole`), contoh: `->middleware('role:admin')`.
 - Setelah login, pengguna diarahkan ke `/admin/dashboard` atau `/tenant/dashboard` sesuai role; `/dashboard` juga melakukan redirect yang sama.
 - Pendaftaran baru otomatis berrole `tenant`.
+- Akun penghuni yang masih memiliki kontrak aktif atau riwayat kontrak tidak dapat dihapus (termasuk melalui profil sendiri) agar data kontrak dan tagihan tidak ikut terhapus.
 
 ## Halaman Publik
 
@@ -75,7 +76,7 @@ Seluruh halaman admin berada di prefix `/admin` dan dilindungi middleware `auth`
 Catatan perilaku:
 
 - Mendaftarkan penghuni baru otomatis membuat akun `tenant`, menyimpan foto KTP ke `storage/app/public/ktp`, dan mengubah kamar terpilih menjadi `occupied`.
-- "Generate Tagihan Bulan Ini" hanya membuat tagihan untuk kontrak `active`. Duplikasi dicegah berdasarkan kombinasi `contract_id` + `billing_month`.
+- "Generate Tagihan Bulan Ini" hanya membuat tagihan untuk kontrak `active` yang periode sewanya (`start_date` s.d. `end_date`) beririsan dengan bulan tagihan. Duplikasi dicegah berdasarkan kombinasi `contract_id` + `billing_month`.
 - Biaya tambahan (listrik, air, sampah, denda) dapat ditambahkan sebelum tagihan dibayar; total dihitung ulang otomatis. Tagihan yang sudah lunas tidak dapat diubah.
 - Mengakhiri kontrak mengembalikan kamar ke status `available` (jika tidak ada kontrak aktif lain pada kamar tersebut).
 - Export CSV menggunakan UTF-8 BOM agar terbaca benar di Excel.
@@ -149,6 +150,28 @@ Nomor tujuan diambil dari `users.phone` (kolom baru saat mendaftarkan penghuni),
 - `.env.example` sengaja berisi kredensial kosong. Isi kredensial asli hanya di `.env` lokal/server.
 - Sebelum deploy ke server publik: set `APP_DEBUG=false`, `APP_ENV=production`, generate `APP_KEY`, dan ganti password seeder lewat `SEED_ADMIN_PASSWORD` / `SEED_TENANT_PASSWORD`.
 - Foto KTP dan komplain tidak bisa diakses langsung dari URL `/storage/...`, hanya lewat rute terotentikasi `/files/...`.
+- `POST /midtrans/webhook` dilindungi rate limiter `midtrans-webhook` (maks. 60 request/menit per IP) selain verifikasi signature SHA-512.
+
+## Persiapan Produksi (Email, Cron, Queue)
+
+1. **Konfigurasi Email (`MustVerifyEmail` & Reset Password)**
+   Akun pengguna mengimplementasikan `MustVerifyEmail` dan seluruh rute terotentikasi memakai middleware `verified`. Di server produksi, ubah `MAIL_MAILER=log` menjadi `smtp` dan isi kredensial SMTP (`MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`).
+
+2. **Scheduler (Cron)**
+   Tambahkan cron job berikut di server agar jadwal otomatis (`contracts:expire` harian pukul 00:01, `invoices:mark-overdue` harian pukul 00:05, `invoices:generate` tanggal 1 pukul 00:10, `invoices:remind` harian pukul 08:00) berjalan:
+
+   ```cron
+   * * * * * cd /path/to/webkosan && php artisan schedule:run >> /dev/null 2>&1
+   ```
+
+   Untuk memeriksa daftar jadwal aktif, jalankan `php artisan schedule:list`.
+
+3. **Queue Worker**
+   Karena `QUEUE_CONNECTION=database`, jalankan worker secara persisten (misalnya lewat Supervisor):
+
+   ```bash
+   php artisan queue:work --tries=3 --timeout=60
+   ```
 
 ## Struktur utama
 

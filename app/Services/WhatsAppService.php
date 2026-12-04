@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\Contract;
 use App\Models\Invoice;
+use App\Models\User;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -103,9 +105,104 @@ class WhatsAppService
         );
     }
 
+    public function notifyPaymentReversed(Invoice $invoice, string $transactionStatus, float $refundAmount): bool
+    {
+        $tenant = $invoice->contract->user;
+        $isChargeback = str_contains($transactionStatus, 'chargeback');
+
+        return $this->notify(
+            $invoice,
+            sprintf(
+                'Halo %s, %s sebesar %s untuk tagihan %s telah diproses. Tagihan tersebut tidak lagi berstatus lunas. Hubungi admin jika ada pertanyaan.',
+                $tenant->name,
+                $isChargeback ? 'chargeback' : 'refund',
+                rupiah($refundAmount),
+                $invoice->invoice_number,
+            ),
+        );
+    }
+
+    public function notifyContractExpiring(Contract $contract, int $days): bool
+    {
+        $contract->loadMissing('user', 'room');
+        $tenant = $contract->user;
+
+        if (! $tenant) {
+            return false;
+        }
+
+        $target = $this->targetForUser($tenant, $contract->emergency_contact);
+
+        if ($target === null) {
+            Log::info('WhatsApp notification skipped (no phone number).', [
+                'contract_id' => $contract->id,
+            ]);
+
+            return false;
+        }
+
+        return $this->send(
+            $target,
+            sprintf(
+                'Halo %s, kontrak kamar %s akan berakhir pada %s (%d hari lagi). Hubungi admin jika ingin memperpanjang masa sewa.',
+                $tenant->name,
+                $contract->room->room_number,
+                $contract->end_date->translatedFormat('d M Y'),
+                $days,
+            ),
+        );
+    }
+
+    public function notifyInvoiceOverdue(Invoice $invoice): bool
+    {
+        $invoice->loadMissing('contract.user');
+        $tenant = $invoice->contract->user;
+
+        return $this->notify(
+            $invoice,
+            sprintf(
+                'Halo %s, tagihan %s sebesar %s telah melewati jatuh tempo %s. Mohon segera lakukan pembayaran melalui portal penghuni.',
+                $tenant->name,
+                $invoice->invoice_number,
+                rupiah($invoice->total_amount),
+                $invoice->due_date->format('d M Y'),
+            ),
+        );
+    }
+
+    public function notifyContractExpired(Contract $contract): bool
+    {
+        $contract->loadMissing('user', 'room');
+        $tenant = $contract->user;
+
+        if (! $tenant) {
+            return false;
+        }
+
+        $target = $this->targetForUser($tenant, $contract->emergency_contact);
+
+        if ($target === null) {
+            Log::info('WhatsApp notification skipped (no phone number).', [
+                'contract_id' => $contract->id,
+            ]);
+
+            return false;
+        }
+
+        return $this->send(
+            $target,
+            sprintf(
+                'Halo %s, masa sewa kontrak kamar %s telah berakhir pada %s. Terima kasih telah tinggal bersama kami.',
+                $tenant->name,
+                $contract->room->room_number,
+                $contract->end_date->translatedFormat('d M Y'),
+            ),
+        );
+    }
+
     private function notify(Invoice $invoice, string $message): bool
     {
-        $target = $this->targetFor($invoice);
+        $target = $this->targetForUser($invoice->contract->user, $invoice->contract->emergency_contact);
 
         if ($target === null) {
             Log::info('WhatsApp notification skipped (no phone number).', [
@@ -118,15 +215,13 @@ class WhatsAppService
         return $this->send($target, $message);
     }
 
-    private function targetFor(Invoice $invoice): ?string
+    private function targetForUser(?User $user, ?string $emergencyContact = null): ?string
     {
-        $user = $invoice->contract->user;
-
-        if ($user->phone) {
+        if ($user?->phone) {
             return $user->phone;
         }
 
-        $contact = (string) $invoice->contract->emergency_contact;
+        $contact = (string) $emergencyContact;
 
         if (preg_match('/(\+?62|0)[0-9]{8,13}/', $contact, $matches)) {
             return $matches[0];

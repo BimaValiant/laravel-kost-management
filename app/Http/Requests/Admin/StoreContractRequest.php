@@ -27,6 +27,7 @@ class StoreContractRequest extends FormRequest
             'ktp_photo' => ['required', 'file', 'image', 'max:2048'],
             'emergency_contact' => ['required', 'string', 'max:255'],
             'status' => ['required', Rule::in(Contract::STATUSES)],
+            'booking_id' => ['nullable', 'exists:bookings,id'],
         ];
     }
 }

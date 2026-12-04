@@ -81,19 +81,24 @@
                                 <p class="mt-0.5 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">{{ rupiah($invoice->total_amount) }}</p>
                                 <p class="mt-1 text-xs text-slate-500">Jatuh tempo {{ $invoice->due_date->format('d M Y') }}</p>
                             </div>
-                            @if ($invoice->isPaid())
-                                <span class="text-xs font-medium text-accent">
-                                    Dibayar {{ $invoice->paid_at?->format('d M Y H:i') }}
-                                </span>
-                            @else
-                                <form method="POST" action="{{ route('tenant.invoices.pay', $invoice) }}">
-                                    @csrf
-                                    <x-ui.button type="submit">
-                                        Bayar Sekarang
-                                        <x-ui.icon name="arrow-right" class="h-4 w-4" />
-                                    </x-ui.button>
-                                </form>
-                            @endif
+                            <div class="flex flex-wrap items-center gap-3">
+                                <a href="{{ route('tenant.invoices.receipt', $invoice) }}" class="inline-flex items-center rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50">
+                                    Kwitansi
+                                </a>
+                                @if ($invoice->isPaid())
+                                    <span class="text-xs font-medium text-accent">
+                                        Dibayar {{ $invoice->paid_at?->format('d M Y H:i') }}
+                                    </span>
+                                @else
+                                    <form method="POST" action="{{ route('tenant.invoices.pay', $invoice) }}">
+                                        @csrf
+                                        <x-ui.button type="submit">
+                                            Bayar Sekarang
+                                            <x-ui.icon name="arrow-right" class="h-4 w-4" />
+                                        </x-ui.button>
+                                    </form>
+                                @endif
+                            </div>
                         </div>
                     </article>
                 @endforeach

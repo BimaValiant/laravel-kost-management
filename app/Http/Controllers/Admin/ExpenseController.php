@@ -16,19 +16,39 @@ class ExpenseController extends Controller
     public function index(Request $request): View
     {
         $month = parse_month($request->string('month')->toString());
+        $search = trim((string) $request->string('search'));
+        $selectedProperty = $request->integer('property_id');
 
-        $expenses = Expense::with('property')
+        $query = Expense::with('property')
             ->whereBetween('expense_date', [
                 $month->copy()->startOfMonth(),
                 $month->copy()->endOfMonth(),
             ])
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($inner) use ($search) {
+                    $inner->where('title', 'like', "%{$search}%")
+                        ->orWhere('category', 'like', "%{$search}%")
+                        ->orWhereHas('property', fn ($propertyQuery) => $propertyQuery->where('name', 'like', "%{$search}%"));
+                });
+            })
+            ->when($selectedProperty, fn ($query) => $query->where('property_id', $selectedProperty));
+
+        $total = (clone $query)->sum('amount');
+
+        $expenses = $query
             ->orderByDesc('expense_date')
-            ->get();
+            ->orderByDesc('id')
+            ->paginate(20)
+            ->withQueryString();
 
         return view('admin.expenses.index', [
             'expenses' => $expenses,
+            'properties' => Property::orderBy('name')->get(),
             'month' => $month->format('Y-m'),
-            'total' => $expenses->sum('amount'),
+            'search' => $search,
+            'selectedProperty' => $selectedProperty,
+            'total' => $total,
+            'totalLabel' => ($search !== '' || $selectedProperty) ? 'Total hasil filter' : 'Total bulan ini',
         ]);
     }
 

@@ -68,6 +68,25 @@ class PaymentAndNotificationTest extends TestCase
         ], $overrides));
     }
 
+    private function midtransPayload(Invoice $invoice, string $status, array $overrides = []): array
+    {
+        $grossAmount = (string) (int) $invoice->total_amount;
+        $orderId = (string) $invoice->midtrans_order_id;
+        $statusCode = $overrides['status_code'] ?? '200';
+
+        $payload = array_merge([
+            'order_id' => $orderId,
+            'status_code' => $statusCode,
+            'gross_amount' => $grossAmount,
+            'transaction_status' => $status,
+            'fraud_status' => 'accept',
+        ], $overrides);
+
+        $payload['signature_key'] = hash('sha512', $payload['order_id'].$payload['status_code'].$payload['gross_amount'].'test-server-key');
+
+        return $payload;
+    }
+
     public function test_tenant_can_open_midtrans_snap_payment_page(): void
     {
         $this->configureGateway();
@@ -89,6 +108,52 @@ class PaymentAndNotificationTest extends TestCase
 
         Http::assertSent(fn ($request) => str_contains($request->url(), 'snap/v1/transactions')
             && $request['transaction_details']['gross_amount'] === 1500000);
+    }
+
+    public function test_editing_invoice_amount_resets_stale_midtrans_transaction(): void
+    {
+        $invoice = $this->invoiceFor($this->contractFor($this->tenant()));
+        $invoice->update([
+            'midtrans_order_id' => 'ORDER-STALE',
+            'midtrans_snap_token' => 'snap-stale',
+        ]);
+
+        $this->actingAs($this->admin())
+            ->put(route('admin.invoices.update', $invoice), [
+                'additional_fee' => 250000,
+                'additional_note' => 'Listrik',
+            ])
+            ->assertRedirect();
+
+        $invoice->refresh();
+
+        $this->assertEquals(1500000 + 250000, $invoice->total_amount);
+        $this->assertNull($invoice->midtrans_order_id);
+        $this->assertNull($invoice->midtrans_snap_token);
+    }
+
+    public function test_editing_invoice_note_without_amount_change_keeps_midtrans_transaction(): void
+    {
+        $invoice = $this->invoiceFor($this->contractFor($this->tenant()), [
+            'additional_fee' => 100000,
+            'total_amount' => 1600000,
+        ]);
+        $invoice->update([
+            'midtrans_order_id' => 'ORDER-KEEP',
+            'midtrans_snap_token' => 'snap-keep',
+        ]);
+
+        $this->actingAs($this->admin())
+            ->put(route('admin.invoices.update', $invoice), [
+                'additional_fee' => 100000,
+                'additional_note' => 'Keterangan baru',
+            ])
+            ->assertRedirect();
+
+        $invoice->refresh();
+
+        $this->assertSame('ORDER-KEEP', $invoice->midtrans_order_id);
+        $this->assertSame('snap-keep', $invoice->midtrans_snap_token);
     }
 
     public function test_tenant_cannot_pay_invoice_of_another_tenant(): void
@@ -127,15 +192,7 @@ class PaymentAndNotificationTest extends TestCase
         $invoice = $this->invoiceFor($this->contractFor($this->tenant()));
         $invoice->update(['midtrans_order_id' => 'ORDER-SETTLEMENT']);
 
-        $grossAmount = (string) (int) $invoice->total_amount;
-        $payload = [
-            'order_id' => 'ORDER-SETTLEMENT',
-            'status_code' => '200',
-            'gross_amount' => $grossAmount,
-            'signature_key' => hash('sha512', 'ORDER-SETTLEMENT200'.$grossAmount.'test-server-key'),
-            'transaction_status' => 'settlement',
-            'fraud_status' => 'accept',
-        ];
+        $payload = $this->midtransPayload($invoice, 'settlement');
 
         $this->postJson(route('midtrans.webhook'), $payload)
             ->assertOk()
@@ -145,7 +202,6 @@ class PaymentAndNotificationTest extends TestCase
         $this->assertNotNull($invoice->fresh()->paid_at);
         Http::assertSent(fn ($request) => str_contains($request['message'], 'LUNAS'));
 
-        // Duplicate notification must not send another WhatsApp message.
         $this->postJson(route('midtrans.webhook'), $payload)->assertOk();
         Http::assertSentCount(1);
     }
@@ -180,17 +236,206 @@ class PaymentAndNotificationTest extends TestCase
         $invoice = $this->invoiceFor($this->contractFor($this->tenant()));
         $invoice->update(['midtrans_order_id' => 'ORDER-MISMATCH']);
 
-        $grossAmount = '999999';
-        $this->postJson(route('midtrans.webhook'), [
-            'order_id' => 'ORDER-MISMATCH',
-            'status_code' => '200',
-            'gross_amount' => $grossAmount,
-            'signature_key' => hash('sha512', 'ORDER-MISMATCH200'.$grossAmount.'test-server-key'),
-            'transaction_status' => 'settlement',
-        ])->assertBadRequest();
+        $payload = $this->midtransPayload($invoice, 'settlement', ['gross_amount' => '999999']);
+
+        $this->postJson(route('midtrans.webhook'), $payload)->assertBadRequest();
 
         $this->assertSame(Invoice::STATUS_UNPAID, $invoice->fresh()->status);
         Http::assertNothingSent();
+    }
+
+    public function test_webhook_expire_resets_invoice_for_retry(): void
+    {
+        $this->configureGateway();
+        Http::fake();
+
+        $invoice = $this->invoiceFor($this->contractFor($this->tenant()), [
+            'due_date' => now()->addDays(5)->toDateString(),
+        ]);
+        $invoice->update(['midtrans_order_id' => 'ORDER-EXPIRE', 'midtrans_snap_token' => 'snap-expire']);
+
+        $payload = $this->midtransPayload($invoice, 'expire', ['status_code' => '407']);
+
+        $this->postJson(route('midtrans.webhook'), $payload)
+            ->assertOk()
+            ->assertJson(['invoice_status' => Invoice::STATUS_UNPAID]);
+
+        $invoice->refresh();
+        $this->assertSame(Invoice::STATUS_UNPAID, $invoice->status);
+        $this->assertNull($invoice->midtrans_order_id);
+        $this->assertNull($invoice->midtrans_snap_token);
+        $this->assertNull($invoice->paid_at);
+    }
+
+    public function test_webhook_expire_after_due_date_marks_overdue_and_clears_stale_token(): void
+    {
+        $this->configureGateway();
+        Http::fake();
+
+        $invoice = $this->invoiceFor($this->contractFor($this->tenant()), [
+            'due_date' => now()->subDay()->toDateString(),
+            'status' => Invoice::STATUS_UNPAID,
+        ]);
+        $invoice->update(['midtrans_order_id' => 'ORDER-EXPIRE-OVERDUE', 'midtrans_snap_token' => 'snap-old']);
+
+        $payload = $this->midtransPayload($invoice, 'expire', ['status_code' => '407']);
+
+        $this->postJson(route('midtrans.webhook'), $payload)
+            ->assertOk()
+            ->assertJson(['invoice_status' => Invoice::STATUS_OVERDUE]);
+
+        $invoice->refresh();
+        $this->assertSame(Invoice::STATUS_OVERDUE, $invoice->status);
+        $this->assertNull($invoice->midtrans_order_id);
+        $this->assertNull($invoice->midtrans_snap_token);
+    }
+
+    public function test_webhook_cancel_and_deny_reset_invoice_for_retry(): void
+    {
+        $this->configureGateway();
+        Http::fake();
+
+        foreach (['cancel' => '200', 'deny' => '202'] as $status => $code) {
+            $invoice = $this->invoiceFor($this->contractFor($this->tenant()));
+            $orderId = 'ORDER-'.strtoupper($status);
+            $invoice->update(['midtrans_order_id' => $orderId, 'midtrans_snap_token' => 'snap-'.$status]);
+
+            $payload = $this->midtransPayload($invoice, $status, ['status_code' => $code]);
+
+            $this->postJson(route('midtrans.webhook'), $payload)
+                ->assertOk()
+                ->assertJson(['invoice_status' => Invoice::STATUS_UNPAID]);
+
+            $invoice->refresh();
+            $this->assertSame(Invoice::STATUS_UNPAID, $invoice->status);
+            $this->assertNull($invoice->midtrans_order_id);
+            $this->assertNull($invoice->midtrans_snap_token);
+        }
+    }
+
+    public function test_webhook_refund_and_chargeback_reset_paid_invoice(): void
+    {
+        $this->configureGateway();
+
+        Http::fake([
+            '*fonnte*' => Http::response(['status' => true], 200),
+        ]);
+
+        foreach (['refund', 'partial_refund', 'chargeback', 'partial_chargeback'] as $status) {
+            $invoice = $this->invoiceFor($this->contractFor($this->tenant()), [
+                'status' => Invoice::STATUS_PAID,
+                'paid_at' => now(),
+            ]);
+            $invoice->update([
+                'midtrans_order_id' => 'ORDER-'.strtoupper($status),
+                'midtrans_snap_token' => 'snap-'.$status,
+            ]);
+
+            $payload = $this->midtransPayload($invoice, $status, [
+                'refund_amount' => '500000',
+                'status_code' => '200',
+            ]);
+
+            $this->postJson(route('midtrans.webhook'), $payload)
+                ->assertOk()
+                ->assertJson(['invoice_status' => Invoice::STATUS_UNPAID]);
+
+            $invoice->refresh();
+            $this->assertSame(Invoice::STATUS_UNPAID, $invoice->status);
+            $this->assertNull($invoice->paid_at);
+            $this->assertNull($invoice->midtrans_order_id);
+            $this->assertNull($invoice->midtrans_snap_token);
+        }
+    }
+
+    public function test_webhook_refund_after_due_date_marks_invoice_overdue(): void
+    {
+        $this->configureGateway();
+        Http::fake();
+
+        $invoice = $this->invoiceFor($this->contractFor($this->tenant()), [
+            'due_date' => now()->subDay()->toDateString(),
+            'status' => Invoice::STATUS_PAID,
+            'paid_at' => now(),
+        ]);
+        $invoice->update(['midtrans_order_id' => 'ORDER-REFUND-OVERDUE']);
+
+        $payload = $this->midtransPayload($invoice, 'refund');
+
+        $this->postJson(route('midtrans.webhook'), $payload)
+            ->assertOk()
+            ->assertJson(['invoice_status' => Invoice::STATUS_OVERDUE]);
+
+        $invoice->refresh();
+        $this->assertSame(Invoice::STATUS_OVERDUE, $invoice->status);
+        $this->assertNull($invoice->paid_at);
+    }
+
+    public function test_webhook_refund_ignored_for_unpaid_invoice(): void
+    {
+        $this->configureGateway();
+        Http::fake();
+
+        $invoice = $this->invoiceFor($this->contractFor($this->tenant()), [
+            'due_date' => now()->addDays(5)->toDateString(),
+        ]);
+        $invoice->update([
+            'midtrans_order_id' => 'ORDER-REFUND-UNPAID',
+            'midtrans_snap_token' => 'snap-unpaid',
+        ]);
+
+        $payload = $this->midtransPayload($invoice, 'refund');
+
+        $this->postJson(route('midtrans.webhook'), $payload)
+            ->assertOk()
+            ->assertJson(['invoice_status' => Invoice::STATUS_UNPAID]);
+
+        $invoice->refresh();
+        $this->assertSame(Invoice::STATUS_UNPAID, $invoice->status);
+        $this->assertSame('ORDER-REFUND-UNPAID', $invoice->midtrans_order_id);
+        $this->assertSame('snap-unpaid', $invoice->midtrans_snap_token);
+    }
+
+    public function test_webhook_pending_does_not_change_invoice(): void
+    {
+        $this->configureGateway();
+        Http::fake();
+
+        $invoice = $this->invoiceFor($this->contractFor($this->tenant()));
+        $invoice->update(['midtrans_order_id' => 'ORDER-PENDING', 'midtrans_snap_token' => 'snap-pending']);
+
+        $payload = $this->midtransPayload($invoice, 'pending', ['status_code' => '201']);
+
+        $this->postJson(route('midtrans.webhook'), $payload)
+            ->assertOk()
+            ->assertJson(['invoice_status' => Invoice::STATUS_UNPAID]);
+
+        $invoice->refresh();
+        $this->assertSame(Invoice::STATUS_UNPAID, $invoice->status);
+        $this->assertSame('ORDER-PENDING', $invoice->midtrans_order_id);
+        $this->assertSame('snap-pending', $invoice->midtrans_snap_token);
+    }
+
+    public function test_webhook_failed_status_does_not_override_paid_invoice(): void
+    {
+        $this->configureGateway();
+        Http::fake();
+
+        $invoice = $this->invoiceFor($this->contractFor($this->tenant()), [
+            'status' => Invoice::STATUS_PAID,
+            'paid_at' => now(),
+        ]);
+        $invoice->update(['midtrans_order_id' => 'ORDER-PAID-EXPIRE']);
+
+        $payload = $this->midtransPayload($invoice, 'expire', ['status_code' => '407']);
+
+        $this->postJson(route('midtrans.webhook'), $payload)
+            ->assertOk()
+            ->assertJson(['invoice_status' => Invoice::STATUS_PAID]);
+
+        $invoice->refresh();
+        $this->assertSame(Invoice::STATUS_PAID, $invoice->status);
+        $this->assertNotNull($invoice->paid_at);
     }
 
     public function test_new_invoice_sends_whatsapp_notification(): void
@@ -245,5 +490,18 @@ class PaymentAndNotificationTest extends TestCase
             ->assertRedirect();
 
         Http::assertNothingSent();
+    }
+
+    public function test_webhook_is_rate_limited(): void
+    {
+        $this->configureGateway();
+
+        $client = $this->withServerVariables(['REMOTE_ADDR' => '10.20.30.40']);
+
+        for ($i = 0; $i < 60; $i++) {
+            $client->postJson(route('midtrans.webhook'), [])->assertStatus(401);
+        }
+
+        $client->postJson(route('midtrans.webhook'), [])->assertStatus(429);
     }
 }

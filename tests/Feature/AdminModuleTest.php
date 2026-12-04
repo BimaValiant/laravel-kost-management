@@ -105,6 +105,7 @@ class AdminModuleTest extends TestCase
         ]);
         $this->assertSame(Room::STATUS_OCCUPIED, $room->fresh()->status);
         Storage::disk('local')->assertExists($user->contracts()->firstOrFail()->ktp_photo_path);
+        $this->assertEquals((float) $room->price_monthly, (float) $user->contracts()->firstOrFail()->rent_amount);
     }
 
     public function test_invoice_generation_is_idempotent_and_additional_fee_updates_total(): void
@@ -145,6 +146,42 @@ class AdminModuleTest extends TestCase
         $this->assertSame('Listrik, Air', $invoice->fresh()->additional_note);
     }
 
+    public function test_admin_can_amend_contract_rent_and_future_invoices_use_the_amended_amount(): void
+    {
+        $this->actingAs(User::where('email', 'admin@kost.test')->firstOrFail());
+
+        $tenant = User::where('email', 'penghuni@kost.test')->firstOrFail();
+        $room = Room::where('status', Room::STATUS_AVAILABLE)->firstOrFail();
+
+        $contract = Contract::create([
+            'user_id' => $tenant->id,
+            'room_id' => $room->id,
+            'start_date' => now()->startOfMonth(),
+            'end_date' => now()->addYear(),
+            'due_day' => 5,
+            'emergency_contact' => '08123456789',
+            'status' => Contract::STATUS_ACTIVE,
+        ]);
+
+        $this->put(route('admin.contracts.update', $contract), [
+            'start_date' => $contract->start_date->toDateString(),
+            'end_date' => $contract->end_date->toDateString(),
+            'due_day' => $contract->due_day,
+            'emergency_contact' => $contract->emergency_contact,
+            'rent_amount' => 2750000,
+        ])->assertRedirect(route('admin.contracts.index'));
+
+        $this->assertEquals(2750000, (float) $contract->fresh()->rent_amount);
+
+        $this->post(route('admin.invoices.generate'), ['month' => now()->format('Y-m')])
+            ->assertRedirect();
+
+        $invoice = Invoice::where('contract_id', $contract->id)->firstOrFail();
+
+        $this->assertEquals(2750000, (float) $invoice->base_amount);
+        $this->assertEquals(2750000, (float) $invoice->total_amount);
+    }
+
     public function test_expense_is_recorded_and_cashflow_report_exports_csv(): void
     {
         $this->actingAs(User::where('email', 'admin@kost.test')->firstOrFail());
@@ -169,6 +206,65 @@ class AdminModuleTest extends TestCase
         $this->assertStringContainsString('text/csv', $response->headers->get('Content-Type'));
         $this->assertStringContainsString('arus-kas-'.$month.'.csv', $response->headers->get('Content-Disposition'));
         $this->assertStringContainsString('Bayar listrik gedung', $response->streamedContent());
+    }
+
+    public function test_admin_can_extend_active_contract(): void
+    {
+        $this->actingAs(User::where('email', 'admin@kost.test')->firstOrFail());
+
+        $tenant = User::factory()->create(['role' => User::ROLE_TENANT]);
+        $room = Room::where('status', Room::STATUS_AVAILABLE)->firstOrFail();
+
+        $contract = Contract::create([
+            'user_id' => $tenant->id,
+            'room_id' => $room->id,
+            'start_date' => now()->subMonth()->toDateString(),
+            'end_date' => now()->addMonth()->toDateString(),
+            'due_day' => 5,
+            'emergency_contact' => '08123456789',
+            'status' => Contract::STATUS_ACTIVE,
+        ]);
+        $room->update(['status' => Room::STATUS_OCCUPIED]);
+
+        $expectedEnd = $contract->end_date->copy()->addMonths(3)->toDateString();
+
+        $this->patch(route('admin.contracts.extend', $contract), [
+            'duration' => '3_months',
+        ])->assertRedirect();
+
+        $contract->refresh();
+        $this->assertSame($expectedEnd, $contract->end_date->toDateString());
+        $this->assertSame(Contract::STATUS_ACTIVE, $contract->status);
+        $this->assertSame($tenant->id, $contract->user_id);
+        $this->assertSame(Room::STATUS_OCCUPIED, $room->fresh()->status);
+    }
+
+    public function test_admin_can_end_active_contract_and_room_becomes_available(): void
+    {
+        $this->actingAs(User::where('email', 'admin@kost.test')->firstOrFail());
+
+        $tenant = User::factory()->create(['role' => User::ROLE_TENANT]);
+        $room = Room::where('status', Room::STATUS_AVAILABLE)->firstOrFail();
+
+        $contract = Contract::create([
+            'user_id' => $tenant->id,
+            'room_id' => $room->id,
+            'start_date' => now()->subMonths(2)->toDateString(),
+            'end_date' => now()->addMonths(10)->toDateString(),
+            'due_day' => 5,
+            'emergency_contact' => '08123456789',
+            'status' => Contract::STATUS_ACTIVE,
+        ]);
+        $room->update(['status' => Room::STATUS_OCCUPIED]);
+
+        $this->patch(route('admin.contracts.end', $contract))->assertRedirect();
+
+        $contract->refresh();
+        $room->refresh();
+
+        $this->assertSame(Contract::STATUS_ENDED, $contract->status);
+        $this->assertSame(now()->toDateString(), $contract->end_date->toDateString());
+        $this->assertSame(Room::STATUS_AVAILABLE, $room->status);
     }
 
     public function test_all_admin_pages_render(): void
@@ -213,10 +309,15 @@ class AdminModuleTest extends TestCase
             route('admin.properties.index'),
             route('admin.properties.create'),
             route('admin.properties.edit', $property),
+            route('admin.rooms.index'),
+            route('admin.rooms.create'),
+            route('admin.rooms.edit', $room),
             route('admin.properties.rooms.index', $property),
             route('admin.properties.rooms.create', $property),
             route('admin.properties.rooms.edit', [$property, $room]),
             route('admin.tenants.index'),
+            route('admin.tenants.show', $tenant),
+            route('admin.tenants.edit', $tenant),
             route('admin.contracts.index'),
             route('admin.contracts.create'),
             route('admin.contracts.edit', $contract),
@@ -231,5 +332,128 @@ class AdminModuleTest extends TestCase
         foreach ($urls as $url) {
             $this->get($url)->assertOk();
         }
+    }
+
+    public function test_admin_cannot_delete_tenant_with_contract_history_or_invoices(): void
+    {
+        $admin = User::where('email', 'admin@kost.test')->firstOrFail();
+        $tenant = User::where('email', 'penghuni@kost.test')->firstOrFail();
+        $room = Room::where('room_number', 'A-02')->firstOrFail();
+
+        $contract = Contract::create([
+            'user_id' => $tenant->id,
+            'room_id' => $room->id,
+            'start_date' => now()->subYear(),
+            'end_date' => now()->subMonth(),
+            'due_day' => 5,
+            'emergency_contact' => '081234567890',
+            'status' => Contract::STATUS_ENDED,
+        ]);
+
+        $invoice = Invoice::create([
+            'contract_id' => $contract->id,
+            'invoice_number' => Invoice::generateInvoiceNumber(),
+            'billing_month' => now()->subMonth()->startOfMonth(),
+            'base_amount' => $room->price_monthly,
+            'additional_fee' => 0,
+            'total_amount' => $room->price_monthly,
+            'due_date' => now()->subMonth()->day(10),
+            'status' => Invoice::STATUS_PAID,
+            'paid_at' => now()->subMonth(),
+        ]);
+
+        $this->actingAs($admin)
+            ->from(route('admin.tenants.index'))
+            ->delete(route('admin.tenants.destroy', $tenant))
+            ->assertRedirect(route('admin.tenants.index'))
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseHas('users', ['id' => $tenant->id]);
+        $this->assertDatabaseHas('contracts', ['id' => $contract->id]);
+        $this->assertDatabaseHas('invoices', ['id' => $invoice->id]);
+    }
+
+    public function test_admin_cannot_delete_tenant_with_active_contract(): void
+    {
+        $admin = User::where('email', 'admin@kost.test')->firstOrFail();
+        $tenant = User::where('email', 'penghuni@kost.test')->firstOrFail();
+        $room = Room::where('room_number', 'A-01')->firstOrFail();
+
+        $contract = Contract::create([
+            'user_id' => $tenant->id,
+            'room_id' => $room->id,
+            'start_date' => now()->subMonth(),
+            'end_date' => now()->addMonths(11),
+            'due_day' => 5,
+            'emergency_contact' => '081234567890',
+            'status' => Contract::STATUS_ACTIVE,
+        ]);
+
+        $this->actingAs($admin)
+            ->from(route('admin.tenants.index'))
+            ->delete(route('admin.tenants.destroy', $tenant))
+            ->assertRedirect(route('admin.tenants.index'))
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseHas('users', ['id' => $tenant->id]);
+        $this->assertDatabaseHas('contracts', ['id' => $contract->id]);
+    }
+
+    public function test_database_restricts_deleting_tenants_and_contracts_with_financial_history(): void
+    {
+        $tenant = User::where('email', 'penghuni@kost.test')->firstOrFail();
+        $room = Room::where('room_number', 'A-02')->firstOrFail();
+
+        $contract = Contract::create([
+            'user_id' => $tenant->id,
+            'room_id' => $room->id,
+            'start_date' => now()->subYear(),
+            'end_date' => now()->subMonth(),
+            'due_day' => 5,
+            'emergency_contact' => '081234567890',
+            'status' => Contract::STATUS_ENDED,
+        ]);
+
+        Invoice::create([
+            'contract_id' => $contract->id,
+            'invoice_number' => Invoice::generateInvoiceNumber(),
+            'billing_month' => now()->subMonth()->startOfMonth(),
+            'base_amount' => $room->price_monthly,
+            'additional_fee' => 0,
+            'total_amount' => $room->price_monthly,
+            'due_date' => now()->subMonth()->day(10),
+            'status' => Invoice::STATUS_PAID,
+            'paid_at' => now()->subMonth(),
+        ]);
+
+        try {
+            $tenant->delete();
+            $this->fail('Deleting a tenant with contract history should be restricted by the database.');
+        } catch (\Illuminate\Database\QueryException) {
+            // expected
+        }
+
+        try {
+            $contract->delete();
+            $this->fail('Deleting a contract with invoices should be restricted by the database.');
+        } catch (\Illuminate\Database\QueryException) {
+            // expected
+        }
+
+        $this->assertDatabaseHas('users', ['id' => $tenant->id]);
+        $this->assertDatabaseHas('contracts', ['id' => $contract->id]);
+    }
+
+    public function test_admin_can_delete_tenant_without_contracts(): void
+    {
+        $admin = User::where('email', 'admin@kost.test')->firstOrFail();
+        $tenant = User::factory()->create(['role' => User::ROLE_TENANT]);
+
+        $this->actingAs($admin)
+            ->delete(route('admin.tenants.destroy', $tenant))
+            ->assertRedirect(route('admin.tenants.index'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('users', ['id' => $tenant->id]);
     }
 }

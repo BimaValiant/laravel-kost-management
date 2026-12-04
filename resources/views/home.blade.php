@@ -25,7 +25,7 @@
         ? (auth()->user()->isAdmin() ? route('admin.dashboard') : route('tenant.dashboard'))
         : null;
 
-    // Placeholder foto arsitektur & interior modern (Unsplash) karena tabel rooms belum menyimpan foto.
+    // Fallback foto arsitektur modern (Unsplash) jika kamar belum memiliki foto sendiri.
     $roomPhotos = [
         'https://images.unsplash.com/photo-1615874959474-d609969a20ed?auto=format&fit=crop&w=1200&q=80',
         'https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?auto=format&fit=crop&w=1200&q=80',
@@ -72,6 +72,14 @@
     maxPrice: '',
     openFaq: 0,
     mobileOpen: false,
+    bookingOpen: {{ $errors->has('room_id') || $errors->has('name') || $errors->has('email') || $errors->has('phone') || $errors->has('move_in_date') ? 'true' : 'false' }},
+    bookingRoomId: '{{ old('room_id', '') }}',
+    bookingRoomLabel: '{{ old('room_id') ? 'Kamar terpilih' : '' }}',
+    openBooking(id, label) {
+        this.bookingRoomId = String(id);
+        this.bookingRoomLabel = label;
+        this.bookingOpen = true;
+    },
     rooms: window.homeData || [],
     matches(room) {
         const categoryMatch = this.category === 'Semua' || room.category === this.category;
@@ -379,14 +387,32 @@
                                 x-transition.opacity.duration.200ms
                                 class="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white transition-all duration-300 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-xl hover:shadow-slate-900/5"
                             >
-                                <div class="relative aspect-[4/3] overflow-hidden bg-slate-100">
+                                @php
+                                    $galleryUrls = collect($room->allPhotoPaths())
+                                        ->map(fn ($path) => asset('storage/'.$path))
+                                        ->values()
+                                        ->all();
+                                    if ($galleryUrls === []) {
+                                        $galleryUrls = [$roomPhotos[$loop->index % count($roomPhotos)]];
+                                    }
+                                @endphp
+                                <div class="relative aspect-[4/3] overflow-hidden bg-slate-100" x-data="{ slide: 0, slides: @js($galleryUrls) }">
                                     <img
-                                        src="{{ $roomPhotos[$loop->index % count($roomPhotos)] }}"
+                                        src="{{ $galleryUrls[0] }}"
+                                        :src="slides[slide]"
                                         alt="Foto kamar {{ $room->room_number }} di {{ $room->property->name }}"
                                         class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                                         loading="lazy"
                                     >
-                                    <div class="absolute inset-0 bg-gradient-to-t from-slate-900/30 via-transparent to-transparent"></div>
+                                    <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-900/30 via-transparent to-transparent"></div>
+
+                                    <template x-if="slides.length > 1">
+                                        <div>
+                                            <button type="button" @click.stop="slide = (slide - 1 + slides.length) % slides.length" class="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-white/85 px-2 py-1 text-xs font-bold text-slate-800 shadow hover:bg-white" aria-label="Foto sebelumnya">&lsaquo;</button>
+                                            <button type="button" @click.stop="slide = (slide + 1) % slides.length" class="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-white/85 px-2 py-1 text-xs font-bold text-slate-800 shadow hover:bg-white" aria-label="Foto berikutnya">&rsaquo;</button>
+                                            <span class="absolute bottom-4 right-4 rounded-md bg-slate-900/70 px-2 py-0.5 text-[11px] font-medium text-white tabular-nums" x-text="`${slide + 1}/${slides.length}`"></span>
+                                        </div>
+                                    </template>
 
                                     <span class="absolute bottom-4 left-4 inline-flex items-center gap-1.5 rounded-md bg-[#254EDB] px-3 py-1 text-xs font-semibold text-white shadow-sm">
                                         Tersedia
@@ -433,9 +459,17 @@
                                                     </p>
                                                 </div>
 
-                                                <a href="{{ wa_booking_url($room) }}" target="_blank" rel="noopener" class="inline-flex items-center justify-center gap-2 rounded-lg bg-[#254EDB] px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-[#254EDB]/25 transition-colors hover:bg-[#1E40AF]">
-                                                    <x-ui.icon name="whatsapp" class="h-4 w-4" />
-                                                    Booking via WA
+                                                <button
+                                                    type="button"
+                                                    @click="openBooking({{ $room->id }}, 'Kamar {{ $room->room_number }} · {{ $room->property->name }}')"
+                                                    class="inline-flex items-center justify-center gap-2 rounded-lg bg-[#254EDB] px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-[#254EDB]/25 transition-colors hover:bg-[#1E40AF]"
+                                                >
+                                                    Ajukan Booking
+                                                </button>
+
+                                                <a href="{{ wa_booking_url($room) }}" target="_blank" rel="noopener" class="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50">
+                                                    <x-ui.icon name="whatsapp" class="h-4 w-4 text-emerald-600" />
+                                                    WA
                                                 </a>
                                             </div>
                                         </div>
@@ -755,9 +789,9 @@
                             </li>
                             <li class="flex items-center gap-3">
                                 <x-ui.icon name="clock" class="h-4 w-4 shrink-0 text-white/70" />
-                                <span class="text-white/80">Senin &ndash; Minggu, 24.00</span>
+                                <span class="text-white/80">Senin &ndash; Minggu, 24 Jam</span>
                             </li>
-                        </ul>
+                        </ul>   
                     </div>
                 </div>
 
@@ -771,6 +805,82 @@
             </div>
         </div>
     </footer>
+    {{-- Modal Pengajuan Booking Online --}}
+    @if (session('booking_success'))
+        <div class="fixed bottom-5 right-5 z-50 max-w-md rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm font-medium text-emerald-900 shadow-lg" role="status">
+            {{ session('booking_success') }}
+        </div>
+    @endif
+
+    <div
+        x-show="bookingOpen"
+        x-cloak
+        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+        @keydown.escape.window="bookingOpen = false"
+    >
+        <div @click.outside="bookingOpen = false" class="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl sm:p-8">
+            <div class="flex items-start justify-between gap-4">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-wider text-[#254EDB]">Booking Online</p>
+                    <h3 class="mt-1 text-xl font-bold text-slate-900">Ajukan Sewa Kamar</h3>
+                    <p class="mt-1 text-xs text-slate-500" x-text="bookingRoomLabel"></p>
+                </div>
+                <button type="button" @click="bookingOpen = false" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Tutup">
+                    <x-ui.icon name="close" class="h-5 w-5" />
+                </button>
+            </div>
+
+            <form method="POST" action="{{ route('bookings.store') }}" class="mt-5 space-y-4">
+                @csrf
+                <input type="hidden" name="room_id" :value="bookingRoomId">
+                @error('room_id')
+                    <p class="text-xs font-medium text-red-600">{{ $message }}</p>
+                @enderror
+
+                <div>
+                    <label for="booking_name" class="block text-xs font-semibold text-slate-700">Nama Lengkap</label>
+                    <input id="booking_name" type="text" name="name" value="{{ old('name') }}" required class="mt-1 block w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm">
+                    @error('name')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror
+                </div>
+
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                        <label for="booking_email" class="block text-xs font-semibold text-slate-700">Email</label>
+                        <input id="booking_email" type="email" name="email" value="{{ old('email') }}" required class="mt-1 block w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm">
+                        @error('email')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror
+                    </div>
+                    <div>
+                        <label for="booking_phone" class="block text-xs font-semibold text-slate-700">No. WhatsApp / HP</label>
+                        <input id="booking_phone" type="text" name="phone" value="{{ old('phone') }}" required placeholder="08xxxxxxxxxx" class="mt-1 block w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm">
+                        @error('phone')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                        <label for="booking_move_in" class="block text-xs font-semibold text-slate-700">Rencana Tanggal Masuk</label>
+                        <input id="booking_move_in" type="date" name="move_in_date" value="{{ old('move_in_date', now()->toDateString()) }}" min="{{ now()->toDateString() }}" required class="mt-1 block w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm">
+                        @error('move_in_date')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror
+                    </div>
+                    <div>
+                        <label for="booking_duration" class="block text-xs font-semibold text-slate-700">Durasi Sewa (Bulan)</label>
+                        <input id="booking_duration" type="number" name="duration_months" value="{{ old('duration_months', 1) }}" min="1" max="24" required class="mt-1 block w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm">
+                        @error('duration_months')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror
+                    </div>
+                </div>
+
+                <div>
+                    <label for="booking_notes" class="block text-xs font-semibold text-slate-700">Catatan (Opsional)</label>
+                    <textarea id="booking_notes" name="notes" rows="2" class="mt-1 block w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm" placeholder="Contoh: Ingin survei lokasi besok sore">{{ old('notes') }}</textarea>
+                </div>
+
+                <div class="flex items-center justify-end gap-3 pt-2">
+                    <button type="button" @click="bookingOpen = false" class="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">Batal</button>
+                    <button type="submit" class="rounded-xl bg-[#254EDB] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#1E40AF]">Kirim Pengajuan</button>
+                </div>
+            </form>
+        </div>
+    </div>
 </div>
 </body>
 </html>

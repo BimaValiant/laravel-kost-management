@@ -22,8 +22,8 @@
 
     $adminNav = [
         ['label' => 'Dashboard', 'route' => 'admin.dashboard', 'pattern' => 'admin.dashboard', 'icon' => 'grid'],
-        ['label' => 'Properti', 'route' => 'admin.properties.index', 'pattern' => 'admin.properties*', 'icon' => 'building'],
-        ['label' => 'Kamar', 'route' => 'admin.properties.index', 'pattern' => 'admin.rooms*', 'icon' => 'door'],
+        ['label' => 'Properti', 'route' => 'admin.properties.index', 'pattern' => 'admin.properties.*', 'icon' => 'building'],
+        ['label' => 'Kamar', 'route' => 'admin.rooms.index', 'pattern' => 'admin.rooms.*|admin.properties.rooms.*', 'icon' => 'door'],
         ['label' => 'Penghuni', 'route' => 'admin.tenants.index', 'pattern' => 'admin.tenants.*', 'icon' => 'users'],
         ['label' => 'Kontrak', 'route' => 'admin.contracts.index', 'pattern' => 'admin.contracts.*', 'icon' => 'file'],
         ['label' => 'Tagihan', 'route' => 'admin.invoices.index', 'pattern' => 'admin.invoices.*', 'icon' => 'receipt'],
@@ -116,7 +116,10 @@
                     <x-ui.icon name="menu" />
                 </button>
                 <x-ui.brand />
-                <a href="{{ route('profile.edit') }}" class="grid h-9 w-9 place-items-center rounded-full bg-blue-50 text-xs font-bold text-accent ring-1 ring-blue-200">{{ $initials }}</a>
+                <div class="flex items-center gap-2">
+                    <x-notification-bell />
+                    <a href="{{ route('profile.edit') }}" class="grid h-9 w-9 place-items-center rounded-full bg-blue-50 text-xs font-bold text-accent ring-1 ring-blue-200">{{ $initials }}</a>
+                </div>
             </header>
 
             <header class="sticky top-0 z-30 hidden h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-8 backdrop-blur-sm lg:flex">
@@ -127,6 +130,7 @@
                 </div>
                 <div class="flex items-center gap-4">
                     <span class="text-xs font-medium text-slate-500">{{ now()->translatedFormat('l, d F Y') }}</span>
+                    <x-notification-bell />
                     <a href="{{ route('profile.edit') }}" class="grid h-8 w-8 place-items-center rounded-full bg-blue-50 text-xs font-bold text-accent ring-1 ring-blue-200 transition-colors hover:bg-blue-100">{{ $initials }}</a>
                 </div>
             </header>
@@ -162,6 +166,7 @@
                 </nav>
 
                 <div class="flex items-center gap-3">
+                    <x-notification-bell />
                     <div class="hidden text-right sm:block">
                         <p class="text-sm font-semibold leading-none text-slate-900">{{ $user->name }}</p>
                         <p class="mt-1 text-xs text-slate-500">Portal Penghuni</p>

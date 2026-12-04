@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Models\Contract;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -47,6 +48,16 @@ class ProfileController extends Controller
         ]);
 
         $user = $request->user();
+
+        if ($user->contracts()->exists()) {
+            $message = $user->contracts()->where('status', Contract::STATUS_ACTIVE)->exists()
+                ? 'Akun tidak dapat dihapus karena masih memiliki kontrak aktif. Akhiri kontrak terlebih dahulu.'
+                : 'Akun tidak dapat dihapus karena memiliki riwayat kontrak dan tagihan. Hubungi admin untuk bantuan.';
+
+            return Redirect::route('profile.edit')
+                ->with('error', $message)
+                ->withErrors(['password' => $message], 'userDeletion');
+        }
 
         Auth::logout();
 

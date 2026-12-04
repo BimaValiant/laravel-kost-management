@@ -6,6 +6,12 @@
     <div class="max-w-4xl space-y-6">
         @include('admin.partials.messages')
 
+        <div class="flex justify-end">
+            <a href="{{ route('admin.audit-logs.index', ['search' => 'Kontrak #'.$contract->id]) }}" class="link text-xs font-semibold">
+                Riwayat perubahan kontrak &rarr;
+            </a>
+        </div>
+
         <form method="POST" action="{{ route('admin.contracts.update', $contract) }}" enctype="multipart/form-data" class="space-y-6">
             @csrf
             @method('PUT')
@@ -21,15 +27,34 @@
                     @endif
                 </div>
 
+                <div class="mt-7 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3.5 text-sm leading-relaxed text-slate-700">
+                    <p class="font-semibold text-[#254EDB]">Guardrail siklus kontrak</p>
+                    <p class="mt-1">Perubahan kamar/status kontrak tidak dilakukan lewat edit ini. Gunakan aksi <span class="font-semibold">Perpanjang Sewa</span> atau <span class="font-semibold">Akhiri Sewa / Checkout</span> di daftar kontrak agar status kamar tetap konsisten.</p>
+                </div>
+
                 <div class="mt-7 grid grid-cols-1 gap-6 sm:grid-cols-2">
-                    <x-ui.field label="Kamar" for="room_id" class="sm:col-span-2" hint="Kamar tujuan harus berstatus available jika berbeda dari kamar saat ini.">
-                        <select id="room_id" name="room_id" required class="field">
-                            @foreach ($rooms as $room)
-                                <option value="{{ $room->id }}" @selected(old('room_id', $contract->room_id) == $room->id)>
-                                    {{ $room->property->name }} &mdash; {{ $room->room_number }} ({{ Str::headline($room->status) }})
-                                </option>
-                            @endforeach
+                    <x-ui.field label="Penghuni" class="sm:col-span-2">
+                        <div class="field bg-slate-50 text-slate-700">{{ $contract->user->name }} &middot; {{ $contract->user->email }}</div>
+                    </x-ui.field>
+
+                    <x-ui.field label="Kamar" class="sm:col-span-2">
+                        <div class="field bg-slate-50 text-slate-700">{{ $contract->room->property->name }} &mdash; {{ $contract->room->room_number }} ({{ Str::headline($contract->room->status) }})</div>
+                    </x-ui.field>
+
+                    <x-ui.field label="Status kontrak">
+                        <div class="field bg-slate-50 text-slate-700">{{ Str::headline($contract->status) }}</div>
+                    </x-ui.field>
+
+                    <x-ui.field label="Jatuh tempo tiap bulan" for="due_day">
+                        <select id="due_day" name="due_day" required class="field">
+                            @for ($day = 1; $day <= 31; $day++)
+                                <option value="{{ $day }}" @selected(old('due_day', $contract->due_day) == $day)>Tanggal {{ $day }}</option>
+                            @endfor
                         </select>
+                    </x-ui.field>
+
+                    <x-ui.field label="Harga sewa per bulan (Rp)" for="rent_amount" hint="Tagihan baru memakai harga ini. Tagihan yang sudah terbit tidak berubah.">
+                        <input type="number" id="rent_amount" name="rent_amount" min="0" step="1000" value="{{ old('rent_amount', (float) $contract->rent_amount) }}" required class="field tabular-nums">
                     </x-ui.field>
 
                     <x-ui.field label="Tanggal mulai sewa" for="start_date">
@@ -38,20 +63,7 @@
                     <x-ui.field label="Tanggal selesai sewa" for="end_date">
                         <input type="date" id="end_date" name="end_date" value="{{ old('end_date', $contract->end_date->toDateString()) }}" required class="field">
                     </x-ui.field>
-                    <x-ui.field label="Jatuh tempo tiap bulan" for="due_day">
-                        <select id="due_day" name="due_day" required class="field">
-                            @for ($day = 1; $day <= 31; $day++)
-                                <option value="{{ $day }}" @selected(old('due_day', $contract->due_day) == $day)>Tanggal {{ $day }}</option>
-                            @endfor
-                        </select>
-                    </x-ui.field>
-                    <x-ui.field label="Status kontrak" for="status">
-                        <select id="status" name="status" required class="field">
-                            @foreach ($statuses as $status)
-                                <option value="{{ $status }}" @selected(old('status', $contract->status) === $status)>{{ Str::headline($status) }}</option>
-                            @endforeach
-                        </select>
-                    </x-ui.field>
+
                     <x-ui.field label="Kontak darurat" for="emergency_contact" class="sm:col-span-2">
                         <input type="text" id="emergency_contact" name="emergency_contact" value="{{ old('emergency_contact', $contract->emergency_contact) }}" required class="field">
                     </x-ui.field>

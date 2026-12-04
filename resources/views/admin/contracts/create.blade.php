@@ -6,8 +6,19 @@
     <div class="max-w-4xl space-y-6">
         @include('admin.partials.messages')
 
+        @if ($booking)
+            <div class="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-medium text-slate-800">
+                Data penghuni dan kamar diisi otomatis dari pengajuan booking #{{ $booking->id }} ({{ $booking->name }}).
+            </div>
+        @endif
+
         <form method="POST" action="{{ route('admin.contracts.store') }}" enctype="multipart/form-data" class="space-y-6">
             @csrf
+            @if ($booking)
+                <input type="hidden" name="booking_id" value="{{ $booking->id }}">
+            @elseif (old('booking_id'))
+                <input type="hidden" name="booking_id" value="{{ old('booking_id') }}">
+            @endif
 
             <section class="panel p-5 sm:p-8">
                 <div class="flex items-center gap-3 border-b border-line pb-5">
@@ -20,13 +31,13 @@
 
                 <div class="mt-7 grid grid-cols-1 gap-6 sm:grid-cols-2">
                     <x-ui.field label="Nama lengkap" for="name">
-                        <input type="text" id="name" name="name" value="{{ old('name') }}" required class="field" autocomplete="name">
+                        <input type="text" id="name" name="name" value="{{ old('name', $booking?->name) }}" required class="field" autocomplete="name">
                     </x-ui.field>
                     <x-ui.field label="Email" for="email">
-                        <input type="email" id="email" name="email" value="{{ old('email') }}" required class="field" autocomplete="email">
+                        <input type="email" id="email" name="email" value="{{ old('email', $booking?->email) }}" required class="field" autocomplete="email">
                     </x-ui.field>
                     <x-ui.field label="Nomor WhatsApp" for="phone" hint="Opsional, dipakai untuk notifikasi tagihan.">
-                        <input type="text" id="phone" name="phone" value="{{ old('phone') }}" class="field" placeholder="08xxxxxxxxxx">
+                        <input type="text" id="phone" name="phone" value="{{ old('phone', $booking?->phone) }}" class="field" placeholder="08xxxxxxxxxx">
                     </x-ui.field>
                     <x-ui.field label="Kata sandi akun" for="password" hint="Minimal 8 karakter. Sampaikan ke penghuni setelah pendaftaran.">
                         <input type="text" id="password" name="password" value="{{ old('password') }}" required minlength="8" class="field">
@@ -44,12 +55,12 @@
                 </div>
 
                 <div class="mt-7 grid grid-cols-1 gap-6 sm:grid-cols-2">
-                    <x-ui.field label="Pilih kamar" for="room_id" class="sm:col-span-2" hint="Hanya kamar berstatus tersedia yang ditampilkan.">
+                    <x-ui.field label="Pilih kamar" for="room_id" class="sm:col-span-2" hint="Hanya kamar berstatus tersedia yang ditampilkan. Harga sewa dikunci dari harga kamar saat kontrak ini dibuat.">
                         <select id="room_id" name="room_id" required class="field">
                             <option value="">-- Pilih kamar --</option>
                             @foreach ($rooms as $room)
-                                <option value="{{ $room->id }}" @selected(old('room_id') == $room->id)>
-                                    {{ $room->property->name }} &mdash; {{ $room->room_number }} ({{ rupiah($room->price_monthly) }}/bulan)
+                                <option value="{{ $room->id }}" @selected(old('room_id', $booking?->room_id) == $room->id)>
+                                    {{ $room->property->name }} &mdash; {{ $room->room_number }} ({{ rupiah($room->price_monthly) }}/bulan){{ $room->status === \App\Models\Room::STATUS_BOOKED ? ' [Booked]' : '' }}
                                 </option>
                             @endforeach
                         </select>
@@ -58,11 +69,17 @@
                         @endif
                     </x-ui.field>
 
+                    @php
+                        $defaultStart = $booking?->move_in_date?->toDateString() ?? now()->toDateString();
+                        $defaultEnd = $booking?->move_in_date
+                            ? $booking->move_in_date->copy()->addMonths($booking->duration_months)->toDateString()
+                            : now()->addYear()->toDateString();
+                    @endphp
                     <x-ui.field label="Tanggal mulai sewa" for="start_date">
-                        <input type="date" id="start_date" name="start_date" value="{{ old('start_date', now()->toDateString()) }}" required class="field">
+                        <input type="date" id="start_date" name="start_date" value="{{ old('start_date', $defaultStart) }}" required class="field">
                     </x-ui.field>
                     <x-ui.field label="Tanggal selesai sewa" for="end_date">
-                        <input type="date" id="end_date" name="end_date" value="{{ old('end_date', now()->addYear()->toDateString()) }}" required class="field">
+                        <input type="date" id="end_date" name="end_date" value="{{ old('end_date', $defaultEnd) }}" required class="field">
                     </x-ui.field>
                     <x-ui.field label="Jatuh tempo tiap bulan" for="due_day">
                         <select id="due_day" name="due_day" required class="field">

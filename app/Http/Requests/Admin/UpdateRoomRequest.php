@@ -15,10 +15,12 @@ class UpdateRoomRequest extends FormRequest
 
     public function rules(): array
     {
-        $propertyId = $this->route('property')->id;
-        $roomId = $this->route('room')->id;
+        $property = $this->route('property');
+        $room = $this->route('room');
+        $propertyId = $property?->id ?? $this->input('property_id') ?? $room?->property_id;
+        $roomId = $room->id;
 
-        return [
+        $rules = [
             'room_number' => [
                 'required', 'string', 'max:20',
                 Rule::unique('rooms', 'room_number')
@@ -30,6 +32,18 @@ class UpdateRoomRequest extends FormRequest
             'facilities' => ['nullable', 'array'],
             'facilities.*' => ['string', 'max:50'],
             'status' => ['required', Rule::in(Room::STATUSES)],
+            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'remove_photo' => ['nullable', 'boolean'],
+            'photos' => ['nullable', 'array', 'max:10'],
+            'photos.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'remove_photos' => ['nullable', 'array'],
+            'remove_photos.*' => ['integer'],
         ];
+
+        if (! $property) {
+            $rules['property_id'] = ['required', 'exists:properties,id'];
+        }
+
+        return $rules;
     }
 }

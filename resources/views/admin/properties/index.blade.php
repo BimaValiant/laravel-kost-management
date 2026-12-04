@@ -13,6 +13,17 @@
 
         @include('admin.partials.messages')
 
+        <form method="GET" action="{{ route('admin.properties.index') }}" class="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div class="min-w-[240px] flex-1 space-y-1.5">
+                <label for="search" class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Cari properti</label>
+                <input type="text" id="search" name="search" value="{{ $search }}" placeholder="Nama, alamat, atau deskripsi" class="field py-2">
+            </div>
+            <x-ui.button type="submit">Terapkan</x-ui.button>
+            @if ($search !== '')
+                <a href="{{ route('admin.properties.index') }}" class="link text-xs">Reset</a>
+            @endif
+        </form>
+
         <x-ui.panel flush>
             @if ($properties->isEmpty())
                 <x-ui.empty message="Belum ada properti terdaftar. Tambahkan properti pertama untuk mulai mengelola kamar." />
@@ -78,6 +89,10 @@
                         </div>
                     @endforeach
                 </div>
+            @endif
+
+            @if ($properties instanceof \Illuminate\Contracts\Pagination\Paginator)
+                <div class="border-t border-line px-5 py-4">{{ $properties->links() }}</div>
             @endif
         </x-ui.panel>
     </div>

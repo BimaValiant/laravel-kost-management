@@ -7,6 +7,10 @@
         color-scheme: light;
     }
 
+    [x-cloak] {
+        display: none !important;
+    }
+
     html {
         -webkit-text-size-adjust: 100%;
     }

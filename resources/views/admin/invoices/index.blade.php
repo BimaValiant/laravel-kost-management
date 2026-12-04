@@ -23,10 +23,14 @@
                 <x-ui.button type="submit">Buat tagihan <x-ui.icon name="plus" /></x-ui.button>
             </form>
 
-            <form method="GET" action="{{ route('admin.invoices.index') }}" class="flex flex-wrap items-end gap-3 border-t border-slate-200 pt-4 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
+            <form method="GET" action="{{ route('admin.invoices.index') }}" class="grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-[1fr_160px_auto_auto] sm:items-end lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
                 <input type="hidden" name="month" value="{{ $month }}">
-                <div class="min-w-[150px] flex-1 space-y-2">
-                    <label for="status" class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Filter status</label>
+                <div class="space-y-2">
+                    <label for="search" class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Cari</label>
+                    <input type="text" id="search" name="search" value="{{ $search ?? '' }}" placeholder="No. tagihan, penghuni, kamar" class="field py-2">
+                </div>
+                <div class="space-y-2">
+                    <label for="status" class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Status</label>
                     <select id="status" name="status" class="field py-2">
                         <option value="">Semua status</option>
                         @foreach (\App\Models\Invoice::STATUSES as $option)
@@ -34,7 +38,10 @@
                         @endforeach
                     </select>
                 </div>
-                <x-ui.button type="submit">Filter</x-ui.button>
+                <x-ui.button type="submit">Terapkan</x-ui.button>
+                @if (($search ?? '') !== '' || $status !== '')
+                    <a href="{{ route('admin.invoices.index', ['month' => $month]) }}" class="link text-xs sm:pb-3">Reset</a>
+                @endif
             </form>
         </div>
 
@@ -72,18 +79,20 @@
                                         </x-ui.badge>
                                     </td>
                                     <td class="td-ui text-right">
-                                        @if ($invoice->isPaid())
-                                            <span class="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">Lunas {{ $invoice->paid_at?->format('d M Y') }}</span>
-                                        @else
-                                            <div class="flex items-center justify-end gap-4 text-[11px] font-semibold">
+                                        <div class="flex items-center justify-end gap-4 text-[11px] font-semibold">
+                                            <a href="{{ route('admin.invoices.receipt', $invoice) }}" class="link">Kwitansi</a>
+                                            <a href="{{ route('admin.invoices.history', $invoice) }}" class="link">Riwayat</a>
+                                            @if ($invoice->isPaid())
+                                                <span class="font-semibold uppercase tracking-[0.18em] text-slate-400">Lunas {{ $invoice->paid_at?->format('d M Y') }}</span>
+                                            @else
                                                 <a href="{{ route('admin.invoices.edit', $invoice) }}" class="link">Edit biaya</a>
                                                 <form method="POST" action="{{ route('admin.invoices.pay', $invoice) }}">
                                                     @csrf
                                                     @method('PATCH')
                                                     <button type="submit" class="text-ink underline decoration-accent underline-offset-4 hover:bg-accent/40">Tandai lunas</button>
                                                 </form>
-                                            </div>
-                                        @endif
+                                            @endif
+                                        </div>
                                     </td>
                                 </tr>
                             @endforeach
@@ -109,22 +118,28 @@
                                     <p class="display text-2xl tabular-nums">{{ rupiah($invoice->total_amount) }}</p>
                                     <p class="mt-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">Jatuh tempo {{ $invoice->due_date->format('d M Y') }}</p>
                                 </div>
-                                @if ($invoice->isPaid())
-                                    <span class="text-[11px] text-slate-500">Lunas {{ $invoice->paid_at?->format('d M Y') }}</span>
-                                @else
-                                    <div class="flex items-center gap-3">
+                                <div class="flex flex-wrap items-center gap-3">
+                                    <a href="{{ route('admin.invoices.receipt', $invoice) }}" class="link text-[11px]">Kwitansi</a>
+                                    <a href="{{ route('admin.invoices.history', $invoice) }}" class="link text-[11px]">Riwayat</a>
+                                    @if ($invoice->isPaid())
+                                        <span class="text-[11px] text-slate-500">Lunas {{ $invoice->paid_at?->format('d M Y') }}</span>
+                                    @else
                                         <a href="{{ route('admin.invoices.edit', $invoice) }}" class="link text-[11px]">Edit biaya</a>
                                         <form method="POST" action="{{ route('admin.invoices.pay', $invoice) }}">
                                             @csrf
                                             @method('PATCH')
                                             <x-ui.button type="submit" size="sm">Lunas</x-ui.button>
                                         </form>
-                                    </div>
-                                @endif
+                                    @endif
+                                </div>
                             </div>
                         </div>
                     @endforeach
                 </div>
+            @endif
+
+            @if ($invoices instanceof \Illuminate\Contracts\Pagination\Paginator)
+                <div class="border-t border-line px-5 py-4">{{ $invoices->links() }}</div>
             @endif
         </x-ui.panel>
     </div>

@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Invoice;
+use App\Services\NotificationService;
 use App\Services\WhatsAppService;
 use Illuminate\Console\Command;
 
@@ -14,7 +15,7 @@ class InvoiceReminderCommand extends Command
 
     protected $description = 'Send WhatsApp reminders for unpaid invoices due in N days (default: H-3)';
 
-    public function handle(WhatsAppService $whatsapp): int
+    public function handle(WhatsAppService $whatsapp, NotificationService $notifications): int
     {
         $days = max(0, (int) $this->option('days'));
         $targetDate = now()->startOfDay()->addDays($days);
@@ -35,6 +36,8 @@ class InvoiceReminderCommand extends Command
             if ($whatsapp->notifyReminder($invoice)) {
                 $sent++;
             }
+
+            $notifications->invoiceReminder($invoice);
         }
 
         $this->info(sprintf(

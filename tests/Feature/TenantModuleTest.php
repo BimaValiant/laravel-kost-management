@@ -176,4 +176,59 @@ class TenantModuleTest extends TestCase
             $this->get($url)->assertOk();
         }
     }
+
+    public function test_tenant_summary_counts_all_unpaid_and_overdue_invoices(): void
+    {
+        $contract = $this->activeContract();
+
+        // 6th oldest invoice (outside the 5 most recent on dashboard) is overdue.
+        Invoice::create([
+            'contract_id' => $contract->id,
+            'invoice_number' => 'INV-OLD-OVERDUE',
+            'billing_month' => now()->subMonths(6)->startOfMonth(),
+            'base_amount' => 1000000,
+            'additional_fee' => 0,
+            'total_amount' => 1000000,
+            'due_date' => now()->subMonths(6)->day(5),
+            'status' => Invoice::STATUS_OVERDUE,
+        ]);
+
+        // 4 paid invoices in between so the oldest overdue invoice falls outside limit(5).
+        foreach (range(2, 5) as $monthsAgo) {
+            Invoice::create([
+                'contract_id' => $contract->id,
+                'invoice_number' => "INV-PAID-{$monthsAgo}",
+                'billing_month' => now()->subMonths($monthsAgo)->startOfMonth(),
+                'base_amount' => 1000000,
+                'additional_fee' => 0,
+                'total_amount' => 1000000,
+                'due_date' => now()->subMonths($monthsAgo)->day(5),
+                'status' => Invoice::STATUS_PAID,
+                'paid_at' => now()->subMonths($monthsAgo)->day(4),
+            ]);
+        }
+
+        // Most recent invoice is unpaid.
+        Invoice::create([
+            'contract_id' => $contract->id,
+            'invoice_number' => 'INV-RECENT-UNPAID',
+            'billing_month' => now()->startOfMonth(),
+            'base_amount' => 1500000,
+            'additional_fee' => 0,
+            'total_amount' => 1500000,
+            'due_date' => now()->addDays(3),
+            'status' => Invoice::STATUS_UNPAID,
+        ]);
+
+        $this->actingAs($this->tenant())
+            ->get(route('tenant.dashboard'))
+            ->assertOk()
+            ->assertViewHas('unpaidAmount', 2500000)
+            ->assertViewHas('unpaidCount', 2);
+
+        $this->get(route('tenant.invoices.index'))
+            ->assertOk()
+            ->assertViewHas('unpaidAmount', 2500000)
+            ->assertSee('Rp 2.500.000');
+    }
 }

@@ -15,9 +15,10 @@ class StoreRoomRequest extends FormRequest
 
     public function rules(): array
     {
-        $propertyId = $this->route('property')->id;
+        $property = $this->route('property');
+        $propertyId = $property?->id ?? $this->input('property_id');
 
-        return [
+        $rules = [
             'room_number' => [
                 'required', 'string', 'max:20',
                 Rule::unique('rooms', 'room_number')->where(fn ($query) => $query->where('property_id', $propertyId)),
@@ -27,6 +28,15 @@ class StoreRoomRequest extends FormRequest
             'facilities' => ['nullable', 'array'],
             'facilities.*' => ['string', 'max:50'],
             'status' => ['required', Rule::in(Room::STATUSES)],
+            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'photos' => ['nullable', 'array', 'max:10'],
+            'photos.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ];
+
+        if (! $property) {
+            $rules['property_id'] = ['required', 'exists:properties,id'];
+        }
+
+        return $rules;
     }
 }

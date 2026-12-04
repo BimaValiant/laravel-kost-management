@@ -46,6 +46,7 @@ class Room extends Model
         'price_monthly',
         'facilities',
         'status',
+        'photo_path',
     ];
 
     protected $casts = [
@@ -66,6 +67,27 @@ class Room extends Model
     public function complaints(): HasMany
     {
         return $this->hasMany(Complaint::class);
+    }
+
+    public function photos(): HasMany
+    {
+        return $this->hasMany(RoomPhoto::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function allPhotoPaths(): array
+    {
+        $paths = $this->photo_path ? [$this->photo_path] : [];
+
+        foreach ($this->photos as $photo) {
+            if ($photo->path && ! in_array($photo->path, $paths, true)) {
+                $paths[] = $photo->path;
+            }
+        }
+
+        return $paths;
     }
 
     public function isAvailable(): bool

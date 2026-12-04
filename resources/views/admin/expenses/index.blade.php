@@ -7,9 +7,30 @@
         @include('admin.partials.messages')
         @include('admin.partials.month-filter', ['month' => $month, 'route' => 'admin.expenses.index'])
 
+        <form method="GET" action="{{ route('admin.expenses.index') }}" class="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <input type="hidden" name="month" value="{{ $month }}">
+            <div class="min-w-[220px] flex-1 space-y-1.5">
+                <label for="search" class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Cari pengeluaran</label>
+                <input type="text" id="search" name="search" value="{{ $search }}" placeholder="Judul, kategori, atau properti" class="field py-2">
+            </div>
+            <div class="min-w-[200px] space-y-1.5">
+                <label for="property_id" class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Properti</label>
+                <select id="property_id" name="property_id" class="field py-2">
+                    <option value="">Semua properti</option>
+                    @foreach ($properties as $property)
+                        <option value="{{ $property->id }}" @selected((int) $selectedProperty === $property->id)>{{ $property->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <x-ui.button type="submit">Terapkan</x-ui.button>
+            @if ($search !== '' || $selectedProperty)
+                <a href="{{ route('admin.expenses.index', ['month' => $month]) }}" class="link text-xs">Reset</a>
+            @endif
+        </form>
+
         <div class="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <div>
-                <p class="eyebrow">Total bulan ini</p>
+                <p class="eyebrow">{{ $totalLabel }}</p>
                 <p class="display mt-2 text-3xl tabular-nums sm:text-4xl">{{ rupiah($total) }}</p>
             </div>
             <x-ui.button :href="route('admin.expenses.create')">
@@ -82,6 +103,10 @@
                         </div>
                     @endforeach
                 </div>
+            @endif
+
+            @if ($expenses instanceof \Illuminate\Contracts\Pagination\Paginator)
+                <div class="border-t border-line px-5 py-4">{{ $expenses->links() }}</div>
             @endif
         </x-ui.panel>
     </div>

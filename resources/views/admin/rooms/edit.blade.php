@@ -4,12 +4,16 @@
     </x-slot>
 
     <div class="max-w-3xl space-y-6">
-        <p class="text-sm text-muted">Properti: <span class="font-medium text-ink">{{ $property->name }}</span></p>
+        <p class="text-sm text-muted">
+            Properti: <span class="font-medium text-ink">{{ ($property ?? $room->property)->name }}</span>
+        </p>
         @include('admin.partials.messages')
 
         @include('admin.rooms._form', [
             'room' => $room,
-            'action' => route('admin.properties.rooms.update', [$property, $room]),
+            'property' => $property,
+            'properties' => $properties,
+            'action' => $property ? route('admin.properties.rooms.update', [$property, $room]) : route('admin.rooms.update', $room),
             'method' => 'PUT',
         ])
     </div>

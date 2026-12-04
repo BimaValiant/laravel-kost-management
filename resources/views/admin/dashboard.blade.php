@@ -110,5 +110,37 @@
                 @endif
             </x-ui.panel>
         </div>
+
+        @php
+            $maxCashflow = max(1, (float) $monthlyCashflow->flatMap(fn ($row) => [$row['income'], $row['expense']])->max());
+        @endphp
+        <x-ui.panel title="Tren arus kas 6 bulan terakhir" eyebrow="03 / Keuangan">
+            <x-slot name="action">
+                <div class="flex items-center gap-4 text-[11px] font-semibold text-slate-500">
+                    <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-sm bg-[#254EDB]"></span> Pemasukan</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-sm bg-rose-400"></span> Pengeluaran</span>
+                </div>
+            </x-slot>
+
+            <div class="grid grid-cols-2 gap-4 sm:grid-cols-6">
+                @foreach ($monthlyCashflow as $point)
+                    @php
+                        $incomeHeight = $point['income'] > 0 ? max(6, round(($point['income'] / $maxCashflow) * 100)) : 0;
+                        $expenseHeight = $point['expense'] > 0 ? max(6, round(($point['expense'] / $maxCashflow) * 100)) : 0;
+                    @endphp
+                    <div class="flex flex-col items-center gap-2 rounded-xl border border-slate-100 bg-slate-50/60 p-3">
+                        <div class="flex h-32 w-full items-end justify-center gap-2">
+                            <div class="w-4 rounded-t bg-[#254EDB] transition-all" style="height: {{ $incomeHeight }}%" title="Pemasukan: {{ rupiah($point['income']) }}"></div>
+                            <div class="w-4 rounded-t bg-rose-400 transition-all" style="height: {{ $expenseHeight }}%" title="Pengeluaran: {{ rupiah($point['expense']) }}"></div>
+                        </div>
+                        <p class="text-xs font-semibold text-slate-700">{{ $point['label'] }}</p>
+                        <div class="w-full space-y-0.5 text-center text-[10px] tabular-nums text-slate-500">
+                            <p class="truncate text-[#254EDB]">+{{ rupiah($point['income']) }}</p>
+                            <p class="truncate text-rose-600">-{{ rupiah($point['expense']) }}</p>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </x-ui.panel>
     </div>
 </x-app-layout>

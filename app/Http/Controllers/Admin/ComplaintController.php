@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateComplaintRequest;
 use App\Models\Complaint;
+use App\Services\NotificationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -13,16 +14,29 @@ class ComplaintController extends Controller
 {
     public function index(Request $request): View
     {
+        $search = trim((string) $request->string('search'));
         $status = $request->string('status')->toString();
 
-        $query = Complaint::with('user', 'room.property');
-
-        if (in_array($status, Complaint::STATUSES, true)) {
-            $query->where('status', $status);
-        }
+        $complaints = Complaint::with('user', 'room.property')
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($inner) use ($search) {
+                    $inner->where('title', 'like', "%{$search}%")
+                        ->orWhere('description', 'like', "%{$search}%")
+                        ->orWhereHas('user', fn ($userQuery) => $userQuery->where('name', 'like', "%{$search}%"))
+                        ->orWhereHas('room', function ($roomQuery) use ($search) {
+                            $roomQuery->where('room_number', 'like', "%{$search}%")
+                                ->orWhereHas('property', fn ($propertyQuery) => $propertyQuery->where('name', 'like', "%{$search}%"));
+                        });
+                });
+            })
+            ->when(in_array($status, Complaint::STATUSES, true), fn ($query) => $query->where('status', $status))
+            ->latest()
+            ->paginate(20)
+            ->withQueryString();
 
         return view('admin.complaints.index', [
-            'complaints' => $query->latest()->get(),
+            'complaints' => $complaints,
+            'search' => $search,
             'status' => $status,
         ]);
     }
@@ -35,9 +49,16 @@ class ComplaintController extends Controller
         ]);
     }
 
-    public function update(UpdateComplaintRequest $request, Complaint $complaint): RedirectResponse
+    public function update(UpdateComplaintRequest $request, Complaint $complaint, NotificationService $notifications): RedirectResponse
     {
         $complaint->update($request->validated());
+
+        $statusChanged = $complaint->wasChanged('status');
+        $replyChanged = $complaint->wasChanged('admin_reply') && filled($complaint->admin_reply);
+
+        if ($statusChanged || $replyChanged) {
+            $notifications->complaintReplied($complaint);
+        }
 
         return redirect()->route('admin.complaints.index')
             ->with('success', 'Status komplain berhasil diperbarui.');

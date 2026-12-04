@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\StoreComplaintRequest;
 use App\Models\Complaint;
 use App\Models\Contract;
+use App\Services\NotificationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
 
@@ -32,7 +33,7 @@ class ComplaintController extends Controller
         return view('tenant.complaints.create', ['contract' => $contract]);
     }
 
-    public function store(StoreComplaintRequest $request): RedirectResponse
+    public function store(StoreComplaintRequest $request, NotificationService $notifications): RedirectResponse
     {
         $contract = auth()->user()->contracts()
             ->where('status', Contract::STATUS_ACTIVE)
@@ -43,13 +44,15 @@ class ComplaintController extends Controller
             return back()->with('error', 'Anda belum memiliki kontrak aktif, sehingga komplain belum dapat dibuat.');
         }
 
-        auth()->user()->complaints()->create([
+        $complaint = auth()->user()->complaints()->create([
             'room_id' => $contract->room_id,
             'title' => $request->validated('title'),
             'description' => $request->validated('description'),
             'photo_path' => $request->file('photo')->store('complaints', 'local'),
             'status' => Complaint::STATUS_PENDING,
         ]);
+
+        $notifications->complaintCreated($complaint);
 
         return redirect()->route('tenant.complaints.index')
             ->with('success', 'Laporan kerusakan berhasil dikirim. Status akan diperbarui oleh admin.');

@@ -9,7 +9,10 @@ use Illuminate\Support\Facades\DB;
 
 class InvoiceGenerator
 {
-    public function __construct(private WhatsAppService $whatsapp) {}
+    public function __construct(
+        private WhatsAppService $whatsapp,
+        private NotificationService $notifications,
+    ) {}
 
     /**
      * Generate monthly invoices for every active contract.
@@ -20,12 +23,18 @@ class InvoiceGenerator
     public function generate(string $month): array
     {
         $billingMonth = parse_month($month);
+        $billingMonthEnd = $billingMonth->copy()->endOfMonth();
         $created = 0;
         $skipped = 0;
         $newInvoices = [];
 
-        DB::transaction(function () use ($billingMonth, &$created, &$skipped, &$newInvoices) {
+        DB::transaction(function () use ($billingMonth, $billingMonthEnd, &$created, &$skipped, &$newInvoices) {
             Contract::where('status', Contract::STATUS_ACTIVE)
+                // Only bill contracts whose rental period overlaps the billing month.
+                // Without this, future contracts (not yet started) and contracts that
+                // already ended would still receive an invoice.
+                ->whereDate('start_date', '<=', $billingMonthEnd->toDateString())
+                ->whereDate('end_date', '>=', $billingMonth->toDateString())
                 ->with('room')
                 ->orderBy('id')
                 ->chunkById(100, function ($contracts) use ($billingMonth, &$created, &$skipped, &$newInvoices) {
@@ -44,9 +53,9 @@ class InvoiceGenerator
                             'contract_id' => $contract->id,
                             'invoice_number' => $this->uniqueInvoiceNumber(),
                             'billing_month' => $billingMonth->toDateString(),
-                            'base_amount' => $contract->room->price_monthly,
+                            'base_amount' => $contract->rent_amount,
                             'additional_fee' => 0,
-                            'total_amount' => $contract->room->price_monthly,
+                            'total_amount' => $contract->rent_amount,
                             'due_date' => $billingMonth->copy()
                                 ->day(min($contract->due_day, $billingMonth->daysInMonth))
                                 ->toDateString(),
@@ -62,6 +71,7 @@ class InvoiceGenerator
         // Notify after the transaction is committed, so no message is sent for rolled-back invoices.
         foreach ($newInvoices as $invoice) {
             $this->whatsapp->notifyNewInvoice($invoice);
+            $this->notifications->invoiceCreated($invoice);
         }
 
         return [

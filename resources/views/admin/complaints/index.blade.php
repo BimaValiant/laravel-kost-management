@@ -7,8 +7,12 @@
         @include('admin.partials.messages')
 
         <form method="GET" action="{{ route('admin.complaints.index') }}" class="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div class="min-w-[180px] flex-1 space-y-2">
-                <label for="status" class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Filter status</label>
+            <div class="min-w-[220px] flex-1 space-y-1.5">
+                <label for="search" class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Cari komplain</label>
+                <input type="text" id="search" name="search" value="{{ $search }}" placeholder="Judul, isi, penghuni, kamar, properti" class="field py-2">
+            </div>
+            <div class="min-w-[180px] space-y-1.5">
+                <label for="status" class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Status</label>
                 <select id="status" name="status" class="field py-2">
                     <option value="">Semua status</option>
                     @foreach (\App\Models\Complaint::STATUSES as $option)
@@ -16,7 +20,10 @@
                     @endforeach
                 </select>
             </div>
-            <x-ui.button type="submit">Filter</x-ui.button>
+            <x-ui.button type="submit">Terapkan</x-ui.button>
+            @if ($search !== '' || $status !== '')
+                <a href="{{ route('admin.complaints.index') }}" class="link text-xs">Reset</a>
+            @endif
         </form>
 
         <x-ui.panel flush>
@@ -78,6 +85,10 @@
                         </div>
                     @endforeach
                 </div>
+            @endif
+
+            @if ($complaints instanceof \Illuminate\Contracts\Pagination\Paginator)
+                <div class="border-t border-line px-5 py-4">{{ $complaints->links() }}</div>
             @endif
         </x-ui.panel>
     </div>

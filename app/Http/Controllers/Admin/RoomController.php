@@ -10,16 +10,79 @@ use App\Models\Property;
 use App\Models\Room;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class RoomController extends Controller
 {
-    public function index(Property $property): View
+    public function all(Request $request): View
     {
+        $properties = Property::orderBy('name')->get();
+        $selectedProperty = $request->integer('property_id');
+        $search = trim((string) $request->string('search'));
+        $status = $request->string('status')->toString();
+
+        $rooms = Room::with('property')
+            ->when($selectedProperty, fn ($query) => $query->where('property_id', $selectedProperty))
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($inner) use ($search) {
+                    $inner->where('room_number', 'like', "%{$search}%")
+                        ->orWhere('type', 'like', "%{$search}%")
+                        ->orWhereHas('property', fn ($q) => $q->where('name', 'like', "%{$search}%"));
+                });
+            })
+            ->when(in_array($status, Room::STATUSES, true), fn ($query) => $query->where('status', $status))
+            ->orderBy('room_number')
+            ->paginate(20)
+            ->withQueryString();
+
+        return view('admin.rooms.index', [
+            'property' => null,
+            'properties' => $properties,
+            'selectedProperty' => $selectedProperty,
+            'search' => $search,
+            'status' => $status,
+            'statuses' => Room::STATUSES,
+            'rooms' => $rooms,
+        ]);
+    }
+
+    public function index(Request $request, Property $property): View
+    {
+        $search = trim((string) $request->string('search'));
+        $status = $request->string('status')->toString();
+
+        $rooms = $property->rooms()->with('property')
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($inner) use ($search) {
+                    $inner->where('room_number', 'like', "%{$search}%")
+                        ->orWhere('type', 'like', "%{$search}%");
+                });
+            })
+            ->when(in_array($status, Room::STATUSES, true), fn ($query) => $query->where('status', $status))
+            ->orderBy('room_number')
+            ->paginate(20)
+            ->withQueryString();
+
         return view('admin.rooms.index', [
             'property' => $property,
-            'rooms' => $property->rooms()->orderBy('room_number')->get(),
+            'properties' => Property::orderBy('name')->get(),
+            'selectedProperty' => $property->id,
+            'search' => $search,
+            'status' => $status,
+            'statuses' => Room::STATUSES,
+            'rooms' => $rooms,
+        ]);
+    }
+
+    public function createGlobal(): View
+    {
+        return view('admin.rooms.create', [
+            'property' => null,
+            'properties' => Property::orderBy('name')->get(),
+            'facilities' => Room::FACILITY_OPTIONS,
+            'statuses' => Room::STATUSES,
         ]);
     }
 
@@ -27,9 +90,28 @@ class RoomController extends Controller
     {
         return view('admin.rooms.create', [
             'property' => $property,
+            'properties' => Property::orderBy('name')->get(),
             'facilities' => Room::FACILITY_OPTIONS,
             'statuses' => Room::STATUSES,
         ]);
+    }
+
+    public function storeGlobal(StoreRoomRequest $request): RedirectResponse
+    {
+        $data = $request->validated();
+        $data['facilities'] = $data['facilities'] ?? [];
+        $property = Property::findOrFail($data['property_id']);
+
+        if ($request->hasFile('photo')) {
+            $data['photo_path'] = $request->file('photo')->store('rooms', 'public');
+        }
+        unset($data['photo'], $data['photos']);
+
+        $room = $property->rooms()->create($data);
+        $this->storeGalleryPhotos($request, $room);
+
+        return redirect()->route('admin.rooms.index')
+            ->with('success', 'Kamar berhasil ditambahkan.');
     }
 
     public function store(StoreRoomRequest $request, Property $property): RedirectResponse
@@ -37,31 +119,108 @@ class RoomController extends Controller
         $data = $request->validated();
         $data['facilities'] = $data['facilities'] ?? [];
 
-        $property->rooms()->create($data);
+        if ($request->hasFile('photo')) {
+            $data['photo_path'] = $request->file('photo')->store('rooms', 'public');
+        }
+        unset($data['photo'], $data['photos']);
+
+        $room = $property->rooms()->create($data);
+        $this->storeGalleryPhotos($request, $room);
 
         return redirect()->route('admin.properties.rooms.index', $property)
             ->with('success', 'Kamar berhasil ditambahkan.');
     }
 
-    public function edit(Property $property, Room $room): View
+    public function editGlobal(Room $room): View
     {
+        $room->load(['property', 'photos']);
+
         return view('admin.rooms.edit', [
-            'property' => $property,
+            'property' => null,
             'room' => $room,
+            'properties' => Property::orderBy('name')->get(),
             'facilities' => Room::FACILITY_OPTIONS,
             'statuses' => Room::STATUSES,
         ]);
     }
 
+    public function edit(Property $property, Room $room): View
+    {
+        $room->load(['property', 'photos']);
+
+        return view('admin.rooms.edit', [
+            'property' => $property,
+            'room' => $room,
+            'properties' => Property::orderBy('name')->get(),
+            'facilities' => Room::FACILITY_OPTIONS,
+            'statuses' => Room::STATUSES,
+        ]);
+    }
+
+    public function updateGlobal(UpdateRoomRequest $request, Room $room): RedirectResponse
+    {
+        $data = $this->prepareUpdateData($request, $room);
+        $room->update($data);
+        $this->storeGalleryPhotos($request, $room);
+
+        return redirect()->route('admin.rooms.index')
+            ->with('success', 'Kamar berhasil diperbarui.');
+    }
+
     public function update(UpdateRoomRequest $request, Property $property, Room $room): RedirectResponse
+    {
+        $data = $this->prepareUpdateData($request, $room);
+        $room->update($data);
+        $this->storeGalleryPhotos($request, $room);
+
+        return redirect()->route('admin.properties.rooms.index', $property)
+            ->with('success', 'Kamar berhasil diperbarui.');
+    }
+
+    private function prepareUpdateData(UpdateRoomRequest $request, Room $room): array
     {
         $data = $request->validated();
         $data['facilities'] = $data['facilities'] ?? [];
 
-        $room->update($data);
+        if ($request->boolean('remove_photo') && $room->photo_path) {
+            Storage::disk('public')->delete($room->photo_path);
+            $data['photo_path'] = null;
+        }
 
-        return redirect()->route('admin.properties.rooms.index', $property)
-            ->with('success', 'Kamar berhasil diperbarui.');
+        if ($request->hasFile('photo')) {
+            if ($room->photo_path) {
+                Storage::disk('public')->delete($room->photo_path);
+            }
+            $data['photo_path'] = $request->file('photo')->store('rooms', 'public');
+        }
+
+        $removeIds = $request->input('remove_photos', []);
+        if (is_array($removeIds) && $removeIds !== []) {
+            $room->photos()->whereIn('id', $removeIds)->get()->each(function ($photo) {
+                Storage::disk('public')->delete($photo->path);
+                $photo->delete();
+            });
+        }
+
+        unset($data['photo'], $data['remove_photo'], $data['photos'], $data['remove_photos']);
+
+        return $data;
+    }
+
+    private function storeGalleryPhotos(Request $request, Room $room): void
+    {
+        if (! $request->hasFile('photos')) {
+            return;
+        }
+
+        $nextOrder = (int) $room->photos()->max('sort_order') + 1;
+
+        foreach ((array) $request->file('photos') as $file) {
+            $room->photos()->create([
+                'path' => $file->store('rooms', 'public'),
+                'sort_order' => $nextOrder++,
+            ]);
+        }
     }
 
     public function updateStatus(Request $request, Room $room): RedirectResponse
@@ -81,12 +240,30 @@ class RoomController extends Controller
         return back()->with('success', 'Status kamar berhasil diubah.');
     }
 
+    public function destroyGlobal(Room $room): RedirectResponse
+    {
+        if ($room->contracts()->exists()) {
+            return back()->with('error', 'Kamar tidak dapat dihapus karena memiliki riwayat kontrak.');
+        }
+
+        if ($room->photo_path) {
+            Storage::disk('public')->delete($room->photo_path);
+        }
+        $room->delete();
+
+        return redirect()->route('admin.rooms.index')
+            ->with('success', 'Kamar berhasil dihapus.');
+    }
+
     public function destroy(Property $property, Room $room): RedirectResponse
     {
         if ($room->contracts()->exists()) {
             return back()->with('error', 'Kamar tidak dapat dihapus karena memiliki riwayat kontrak.');
         }
 
+        if ($room->photo_path) {
+            Storage::disk('public')->delete($room->photo_path);
+        }
         $room->delete();
 
         return redirect()->route('admin.properties.rooms.index', $property)

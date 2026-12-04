@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 class Contract extends Model
 {
@@ -23,6 +24,7 @@ class Contract extends Model
     protected $fillable = [
         'user_id',
         'room_id',
+        'rent_amount',
         'start_date',
         'end_date',
         'due_day',
@@ -35,7 +37,19 @@ class Contract extends Model
         'start_date' => 'date',
         'end_date' => 'date',
         'due_day' => 'integer',
+        'rent_amount' => 'decimal:2',
     ];
+
+    protected static function booted(): void
+    {
+        // Lock the rent price to the room price at the moment the contract is
+        // created. Later changes to the room price must not alter this contract.
+        static::creating(function (Contract $contract) {
+            if ($contract->rent_amount === null && $contract->room_id) {
+                $contract->rent_amount = Room::find($contract->room_id)?->price_monthly;
+            }
+        });
+    }
 
     public function user(): BelongsTo
     {
@@ -50,6 +64,11 @@ class Contract extends Model
     public function invoices(): HasMany
     {
         return $this->hasMany(Invoice::class);
+    }
+
+    public function auditLogs(): MorphMany
+    {
+        return $this->morphMany(AuditLog::class, 'auditable')->latest();
     }
 
     public function isActive(): bool

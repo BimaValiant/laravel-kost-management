@@ -5,9 +5,11 @@
         ['label' => 'Penghuni', 'route' => 'admin.tenants.index', 'pattern' => 'admin.tenants.*'],
         ['label' => 'Komplain', 'route' => 'admin.complaints.index', 'pattern' => 'admin.complaints.*'],
         ['label' => 'Kontrak', 'route' => 'admin.contracts.index', 'pattern' => 'admin.contracts.*'],
+        ['label' => 'Booking', 'route' => 'admin.bookings.index', 'pattern' => 'admin.bookings.*'],
         ['label' => 'Tagihan', 'route' => 'admin.invoices.index', 'pattern' => 'admin.invoices.*'],
         ['label' => 'Pengeluaran', 'route' => 'admin.expenses.index', 'pattern' => 'admin.expenses.*'],
         ['label' => 'Laporan', 'route' => 'admin.reports.index', 'pattern' => 'admin.reports.*'],
+        ['label' => 'Audit', 'route' => 'admin.audit-logs.index', 'pattern' => 'admin.audit-logs.*'],
     ];
 @endphp
 

@@ -11,7 +11,7 @@ class HomeController extends Controller
     {
         return view('home', [
             'rooms' => Room::where('status', Room::STATUS_AVAILABLE)
-                ->with('property')
+                ->with(['property', 'photos'])
                 ->orderBy('room_number')
                 ->get(),
         ]);

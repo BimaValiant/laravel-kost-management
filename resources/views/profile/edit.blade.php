@@ -4,6 +4,10 @@
         <h1 class="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Profil</h1>
     </x-slot>
 
+    <div class="mb-5">
+        @include('admin.partials.messages')
+    </div>
+
     <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-8">
         <aside class="lg:sticky lg:top-24 lg:self-start">
             <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
