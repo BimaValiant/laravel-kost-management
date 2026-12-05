@@ -69,10 +69,18 @@ class ContractController extends Controller
             $rooms->prepend($booking->room);
         }
 
+        // Tenants who registered themselves publicly can be linked to a
+        // contract. Exclude tenants that already have an active contract.
+        $tenants = User::where('role', User::ROLE_TENANT)
+            ->whereDoesntHave('contracts', fn ($query) => $query->where('status', Contract::STATUS_ACTIVE))
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'phone']);
+
         return view('admin.contracts.create', [
             'rooms' => $rooms,
             'statuses' => Contract::STATUSES,
             'booking' => $booking,
+            'tenants' => $tenants,
         ]);
     }
 
@@ -80,7 +88,9 @@ class ContractController extends Controller
     {
         $data = $request->validated();
 
-        $contract = DB::transaction(function () use ($data, $request) {
+        $createdTenant = null;
+
+        $contract = DB::transaction(function () use ($data, $request, &$createdTenant) {
             $booking = ! empty($data['booking_id'])
                 ? Booking::whereKey($data['booking_id'])
                     ->where('status', Booking::STATUS_APPROVED)
@@ -104,16 +114,43 @@ class ContractController extends Controller
                 ]);
             }
 
-            $ktpPath = $request->file('ktp_photo')->store('ktp', 'local');
+            if (! empty($data['user_id'])) {
+                $user = User::whereKey($data['user_id'])
+                    ->where('role', User::ROLE_TENANT)
+                    ->lockForUpdate()
+                    ->first();
 
-            $user = User::create([
-                'name' => $data['name'],
-                'email' => $data['email'],
-                'phone' => $data['phone'] ?? null,
-                'password' => $data['password'],
-                'role' => User::ROLE_TENANT,
-                'email_verified_at' => now(),
-            ]);
+                if (! $user) {
+                    throw ValidationException::withMessages([
+                        'user_id' => 'Akun penghuni tidak ditemukan atau bukan akun tenant.',
+                    ]);
+                }
+
+                if ($user->contracts()->where('status', Contract::STATUS_ACTIVE)->exists()) {
+                    throw ValidationException::withMessages([
+                        'user_id' => 'Penghuni ini masih memiliki kontrak aktif. Akhiri kontrak sebelumnya terlebih dahulu.',
+                    ]);
+                }
+
+                // Fill the phone number only when the existing account does
+                // not have one yet; never overwrite the tenant's own profile.
+                if (! empty($data['phone']) && blank($user->phone)) {
+                    $user->update(['phone' => $data['phone']]);
+                }
+            } else {
+                $user = User::create([
+                    'name' => $data['name'],
+                    'email' => $data['email'],
+                    'phone' => $data['phone'] ?? null,
+                    'password' => $data['password'],
+                    'role' => User::ROLE_TENANT,
+                    'email_verified_at' => now(),
+                ]);
+
+                $createdTenant = $user;
+            }
+
+            $ktpPath = $request->file('ktp_photo')->store('ktp', 'local');
 
             $contract = Contract::create([
                 'user_id' => $user->id,
@@ -135,6 +172,16 @@ class ContractController extends Controller
         });
 
         $contract->loadMissing('user', 'room');
+
+        if ($createdTenant) {
+            AuditLogger::record(
+                AuditLog::EVENT_TENANT_CREATED,
+                $createdTenant,
+                "Penghuni {$createdTenant->name} ({$createdTenant->email}) ditambahkan melalui pendaftaran kontrak.",
+                [],
+                AuditLogger::snapshot($createdTenant, ['name', 'email', 'phone', 'role']),
+            );
+        }
 
         AuditLogger::record(
             AuditLog::EVENT_CONTRACT_CREATED,

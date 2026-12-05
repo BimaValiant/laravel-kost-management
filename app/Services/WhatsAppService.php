@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\SendWhatsAppMessage;
 use App\Models\Contract;
 use App\Models\Invoice;
 use App\Models\User;
@@ -11,21 +12,26 @@ use Throwable;
 
 class WhatsAppService
 {
+    public function isConfigured(): bool
+    {
+        return (bool) config('whatsapp.enabled') && (string) config('whatsapp.token', '') !== '';
+    }
+
     /**
      * Send a message through Fonnte (or any compatible WA gateway).
      * Missing credentials are treated as a no-op so local development works.
      */
     public function send(string $target, string $message): bool
     {
-        $token = (string) config('whatsapp.token', '');
-
-        if (! config('whatsapp.enabled') || $token === '') {
+        if (! $this->isConfigured()) {
             Log::info('WhatsApp notification skipped (Fonnte not configured).', [
                 'target' => $target,
             ]);
 
             return false;
         }
+
+        $token = (string) config('whatsapp.token', '');
 
         try {
             $response = Http::timeout(15)
@@ -141,7 +147,7 @@ class WhatsAppService
             return false;
         }
 
-        return $this->send(
+        return $this->queue(
             $target,
             sprintf(
                 'Halo %s, kontrak kamar %s akan berakhir pada %s (%d hari lagi). Hubungi admin jika ingin memperpanjang masa sewa.',
@@ -189,7 +195,7 @@ class WhatsAppService
             return false;
         }
 
-        return $this->send(
+        return $this->queue(
             $target,
             sprintf(
                 'Halo %s, masa sewa kontrak kamar %s telah berakhir pada %s. Terima kasih telah tinggal bersama kami.',
@@ -212,7 +218,18 @@ class WhatsAppService
             return false;
         }
 
-        return $this->send($target, $message);
+        return $this->queue($target, $message);
+    }
+
+    /**
+     * Queue the message so web requests and scheduled commands never block on
+     * the WhatsApp gateway. The message text is snapshotted at dispatch time.
+     */
+    private function queue(string $target, string $message): bool
+    {
+        SendWhatsAppMessage::dispatch($target, $message);
+
+        return true;
     }
 
     private function targetForUser(?User $user, ?string $emergencyContact = null): ?string

@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\Booking;
 use App\Models\Contract;
+use App\Models\Expense;
 use App\Models\Invoice;
+use App\Models\Property;
 use App\Models\Room;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -243,5 +246,208 @@ class AuditLogTest extends TestCase
             ->assertOk()
             ->assertSee('Aktivitas tagihan 1')
             ->assertViewHas('logs', fn ($logs) => $logs->total() === 31 && $logs->perPage() === 30);
+    }
+
+    public function test_property_room_tenant_and_expense_changes_are_logged(): void
+    {
+        $admin = $this->admin();
+        $this->actingAs($admin);
+
+        $propertyName = 'Kost Audit '.uniqid();
+
+        $this->post(route('admin.properties.store'), [
+            'name' => $propertyName,
+            'address' => 'Jl. Audit No. 1',
+            'description' => 'Properti untuk pengujian audit.',
+        ])->assertRedirect(route('admin.properties.index'));
+
+        $property = Property::where('name', $propertyName)->firstOrFail();
+
+        $propertyCreated = AuditLog::where('event', AuditLog::EVENT_PROPERTY_CREATED)->latest('id')->firstOrFail();
+        $this->assertSame($admin->id, $propertyCreated->user_id);
+        $this->assertTrue($propertyCreated->auditable->is($property));
+        $this->assertSame($propertyName, $propertyCreated->new_values['name']);
+
+        $this->put(route('admin.properties.update', $property), [
+            'name' => $propertyName,
+            'address' => 'Jl. Audit No. 2',
+            'description' => 'Properti untuk pengujian audit.',
+        ])->assertRedirect(route('admin.properties.index'));
+
+        $propertyUpdated = AuditLog::where('event', AuditLog::EVENT_PROPERTY_UPDATED)->latest('id')->firstOrFail();
+        $this->assertSame('Jl. Audit No. 1', $propertyUpdated->old_values['address']);
+        $this->assertSame('Jl. Audit No. 2', $propertyUpdated->new_values['address']);
+
+        $this->post(route('admin.properties.rooms.store', $property), [
+            'room_number' => 'Z-01',
+            'type' => 'Standar',
+            'price_monthly' => 1000000,
+            'facilities' => ['WiFi'],
+            'status' => Room::STATUS_AVAILABLE,
+        ])->assertRedirect(route('admin.properties.rooms.index', $property));
+
+        $room = $property->rooms()->where('room_number', 'Z-01')->firstOrFail();
+
+        $roomCreated = AuditLog::where('event', AuditLog::EVENT_ROOM_CREATED)->latest('id')->firstOrFail();
+        $this->assertTrue($roomCreated->auditable->is($room));
+        $this->assertSame('Z-01', $roomCreated->new_values['room_number']);
+
+        $this->patch(route('admin.rooms.status', $room), [
+            'status' => Room::STATUS_MAINTENANCE,
+        ])->assertRedirect();
+
+        $roomStatus = AuditLog::where('event', AuditLog::EVENT_ROOM_STATUS_CHANGED)->latest('id')->firstOrFail();
+        $this->assertSame(Room::STATUS_AVAILABLE, $roomStatus->old_values['status']);
+        $this->assertSame(Room::STATUS_MAINTENANCE, $roomStatus->new_values['status']);
+
+        $tenant = User::where('email', 'penghuni@kost.test')->firstOrFail();
+
+        $this->put(route('admin.tenants.update', $tenant), [
+            'name' => 'Penghuni Audit',
+            'email' => $tenant->email,
+            'phone' => '081200002222',
+            'password' => 'rahasia-baru',
+        ])->assertRedirect(route('admin.tenants.index'));
+
+        $tenantUpdated = AuditLog::where('event', AuditLog::EVENT_TENANT_UPDATED)->latest('id')->firstOrFail();
+        $this->assertSame('Penghuni Contoh', $tenantUpdated->old_values['name']);
+        $this->assertSame('Penghuni Audit', $tenantUpdated->new_values['name']);
+        $this->assertSame('diubah', $tenantUpdated->new_values['password']);
+
+        $this->post(route('admin.expenses.store'), [
+            'property_id' => $property->id,
+            'title' => 'Audit listrik',
+            'amount' => 300000,
+            'expense_date' => now()->toDateString(),
+            'category' => 'Listrik',
+        ])->assertRedirect(route('admin.expenses.index'));
+
+        $expense = Expense::where('title', 'Audit listrik')->firstOrFail();
+
+        $expenseCreated = AuditLog::where('event', AuditLog::EVENT_EXPENSE_CREATED)->latest('id')->firstOrFail();
+        $this->assertTrue($expenseCreated->auditable->is($expense));
+
+        $this->put(route('admin.expenses.update', $expense), [
+            'property_id' => $property->id,
+            'title' => 'Audit listrik',
+            'amount' => 350000,
+            'expense_date' => now()->toDateString(),
+            'category' => 'Listrik',
+        ])->assertRedirect(route('admin.expenses.index'));
+
+        $expenseUpdated = AuditLog::where('event', AuditLog::EVENT_EXPENSE_UPDATED)->latest('id')->firstOrFail();
+        $this->assertEquals(300000, (float) $expenseUpdated->old_values['amount']);
+        $this->assertEquals(350000, (float) $expenseUpdated->new_values['amount']);
+
+        $this->delete(route('admin.expenses.destroy', $expense))->assertRedirect();
+
+        $expenseDeleted = AuditLog::where('event', AuditLog::EVENT_EXPENSE_DELETED)->latest('id')->firstOrFail();
+        $this->assertSame('Audit listrik', $expenseDeleted->old_values['title']);
+        $this->assertSame('Pengeluaran Audit listrik dihapus.', $expenseDeleted->description);
+    }
+
+    public function test_booking_creation_approval_and_rejection_are_logged(): void
+    {
+        $room = Room::where('status', Room::STATUS_AVAILABLE)->firstOrFail();
+
+        $this->post(route('bookings.store'), [
+            'room_id' => $room->id,
+            'name' => 'Calon Audit',
+            'email' => 'audit-booking@example.test',
+            'phone' => '081200003333',
+            'move_in_date' => now()->addDays(3)->toDateString(),
+            'duration_months' => 3,
+        ])->assertRedirect(route('home'));
+
+        $booking = Booking::where('email', 'audit-booking@example.test')->firstOrFail();
+
+        $created = AuditLog::where('event', AuditLog::EVENT_BOOKING_CREATED)->latest('id')->firstOrFail();
+        $this->assertNull($created->user_id);
+        $this->assertTrue($created->auditable->is($booking));
+        $this->assertSame(Booking::STATUS_PENDING, $created->new_values['status']);
+
+        $admin = $this->admin();
+
+        $this->actingAs($admin)
+            ->patch(route('admin.bookings.approve', $booking), ['admin_note' => 'Silakan datang.'])
+            ->assertRedirect();
+
+        $approved = AuditLog::where('event', AuditLog::EVENT_BOOKING_APPROVED)->latest('id')->firstOrFail();
+        $this->assertSame($admin->id, $approved->user_id);
+        $this->assertSame(Booking::STATUS_PENDING, $approved->old_values['status']);
+        $this->assertSame(Booking::STATUS_APPROVED, $approved->new_values['status']);
+
+        $secondRoom = Room::where('status', Room::STATUS_AVAILABLE)->firstOrFail();
+
+        $this->post(route('bookings.store'), [
+            'room_id' => $secondRoom->id,
+            'name' => 'Calon Audit Ditolak',
+            'email' => 'audit-booking-reject@example.test',
+            'phone' => '081200004444',
+            'move_in_date' => now()->addDays(4)->toDateString(),
+            'duration_months' => 6,
+        ])->assertRedirect(route('home'));
+
+        $rejectedBooking = Booking::where('email', 'audit-booking-reject@example.test')->firstOrFail();
+
+        $this->actingAs($admin)
+            ->patch(route('admin.bookings.reject', $rejectedBooking), ['admin_note' => 'Kamar penuh.'])
+            ->assertRedirect();
+
+        $rejected = AuditLog::where('event', AuditLog::EVENT_BOOKING_REJECTED)->latest('id')->firstOrFail();
+        $this->assertSame(Booking::STATUS_PENDING, $rejected->old_values['status']);
+        $this->assertSame(Booking::STATUS_REJECTED, $rejected->new_values['status']);
+        $this->assertSame('Kamar penuh.', $rejected->new_values['admin_note']);
+    }
+
+    public function test_delete_actions_are_logged_for_property_room_and_tenant(): void
+    {
+        $admin = $this->admin();
+        $this->actingAs($admin);
+
+        $property = Property::create([
+            'name' => 'Kost Hapus '.uniqid(),
+            'address' => 'Jl. Hapus No. 1',
+        ]);
+
+        $this->delete(route('admin.properties.destroy', $property))
+            ->assertRedirect(route('admin.properties.index'));
+
+        $propertyDeleted = AuditLog::where('event', AuditLog::EVENT_PROPERTY_DELETED)->latest('id')->firstOrFail();
+        $this->assertSame($property->name, $propertyDeleted->old_values['name']);
+        $this->assertSame("Properti {$property->name} dihapus.", $propertyDeleted->description);
+
+        $property = Property::create([
+            'name' => 'Kost Kamar Hapus '.uniqid(),
+            'address' => 'Jl. Hapus No. 2',
+        ]);
+
+        $room = Room::create([
+            'property_id' => $property->id,
+            'room_number' => 'H-01',
+            'type' => 'Standar',
+            'price_monthly' => 1000000,
+            'facilities' => [],
+            'status' => Room::STATUS_AVAILABLE,
+        ]);
+
+        $this->delete(route('admin.rooms.destroy', $room))
+            ->assertRedirect(route('admin.rooms.index'));
+
+        $roomDeleted = AuditLog::where('event', AuditLog::EVENT_ROOM_DELETED)->latest('id')->firstOrFail();
+        $this->assertSame('H-01', $roomDeleted->old_values['room_number']);
+        $this->assertSame('Kamar H-01 ('.$property->name.') dihapus.', $roomDeleted->description);
+
+        $tenant = User::factory()->create([
+            'name' => 'Ahmad Hapus',
+            'role' => User::ROLE_TENANT,
+        ]);
+
+        $this->delete(route('admin.tenants.destroy', $tenant))
+            ->assertRedirect(route('admin.tenants.index'));
+
+        $tenantDeleted = AuditLog::where('event', AuditLog::EVENT_TENANT_DELETED)->latest('id')->firstOrFail();
+        $this->assertSame('Ahmad Hapus', $tenantDeleted->old_values['name']);
+        $this->assertSame('Penghuni Ahmad Hapus dihapus.', $tenantDeleted->description);
     }
 }

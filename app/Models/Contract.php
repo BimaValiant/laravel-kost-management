@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Support\Facades\Storage;
 
 class Contract extends Model
 {
@@ -47,6 +48,14 @@ class Contract extends Model
         static::creating(function (Contract $contract) {
             if ($contract->rent_amount === null && $contract->room_id) {
                 $contract->rent_amount = Room::find($contract->room_id)?->price_monthly;
+            }
+        });
+
+        // Only remove the KTP once the contract row is gone, so a delete that
+        // is rejected by a database constraint keeps its file intact.
+        static::deleted(function (Contract $contract) {
+            if ($contract->ktp_photo_path) {
+                Storage::disk('local')->delete($contract->ktp_photo_path);
             }
         });
     }

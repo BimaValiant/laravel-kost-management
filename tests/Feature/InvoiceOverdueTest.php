@@ -63,6 +63,21 @@ class InvoiceOverdueTest extends TestCase
         $this->assertSame(Invoice::STATUS_PAID, $paid->fresh()->status);
     }
 
+    public function test_dashboard_does_not_treat_invoices_due_today_as_overdue(): void
+    {
+        $pastDue = $this->makeInvoice(['due_date' => now()->subDay()->toDateString()]);
+        $dueToday = $this->makeInvoice(['due_date' => now()->toDateString()]);
+
+        $this->actingAs(User::where('email', 'admin@kost.test')->firstOrFail())
+            ->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertViewHas('overdueInvoices', function ($invoices) use ($pastDue, $dueToday) {
+                $ids = $invoices->pluck('id');
+
+                return $ids->contains($pastDue->id) && ! $ids->contains($dueToday->id);
+            });
+    }
+
     public function test_command_is_idempotent_for_already_overdue_invoices(): void
     {
         $invoice = $this->makeInvoice(['status' => Invoice::STATUS_OVERDUE, 'due_date' => now()->subDays(5)->toDateString()]);

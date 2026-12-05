@@ -10,26 +10,6 @@ if (! function_exists('rupiah')) {
     }
 }
 
-if (! function_exists('month_options')) {
-    /**
-     * Monthly options for filters, from 12 months before up to the current month.
-     *
-     * @return array<string, string>
-     */
-    function month_options(int $past = 11, int $future = 0): array
-    {
-        $options = [];
-        $start = now()->startOfMonth()->subMonths($past);
-
-        for ($i = 0; $i <= $past + $future; $i++) {
-            $month = $start->copy()->addMonths($i);
-            $options[$month->format('Y-m')] = $month->translatedFormat('F Y');
-        }
-
-        return $options;
-    }
-}
-
 if (! function_exists('parse_month')) {
     function parse_month(?string $month): Carbon
     {

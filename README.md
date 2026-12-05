@@ -173,6 +173,8 @@ Nomor tujuan diambil dari `users.phone` (kolom baru saat mendaftarkan penghuni),
    php artisan queue:work --tries=3 --timeout=60
    ```
 
+   Pengiriman WhatsApp (`App\Jobs\SendWhatsAppMessage`) dan notifikasi in-app (`App\Notifications\AppNotification` mengimplementasikan `ShouldQueue`) dijalankan lewat queue. Tanpa worker, pesan hanya menumpuk di tabel `jobs` dan tidak pernah terkirim. Setelah deploy atau perubahan kode, jalankan `php artisan queue:restart` agar worker memuat kode terbaru. Job yang gagal setelah 3 percobaan dicatat di tabel `failed_jobs` dan dapat diperiksa dengan `php artisan queue:failed`.
+
 ## Struktur utama
 
 | Bagian | Lokasi |
@@ -185,6 +187,8 @@ Nomor tujuan diambil dari `users.phone` (kolom baru saat mendaftarkan penghuni),
 | Dashboard & portal | `resources/views/dashboards/`, `resources/views/tenant/` |
 | Katalog publik | `app/Http/Controllers/HomeController.php`, `resources/views/home.blade.php` |
 | Service | `app/Services/InvoiceGenerator.php`, `MidtransService.php`, `WhatsAppService.php` |
+| Queue job | `app/Jobs/SendWhatsAppMessage.php` |
+| Notifikasi in-app | `app/Notifications/AppNotification.php` |
 | Webhook | `app/Http/Controllers/MidtransWebhookController.php` |
 | Artisan command | `app/Console/Commands/InvoiceReminderCommand.php` |
 | Konfigurasi gateway | `config/midtrans.php`, `config/whatsapp.php` |

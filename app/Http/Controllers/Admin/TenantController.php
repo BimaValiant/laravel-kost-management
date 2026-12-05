@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Contract;
 use App\Models\User;
+use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -75,6 +77,8 @@ class TenantController extends Controller
             'password' => ['nullable', 'string', 'min:8'],
         ]);
 
+        $before = $this->tenantSnapshot($tenant);
+
         $tenant->name = $data['name'];
         $tenant->email = $data['email'];
         $tenant->phone = $data['phone'] ?? null;
@@ -84,6 +88,24 @@ class TenantController extends Controller
         }
 
         $tenant->save();
+
+        $changes = AuditLogger::diff($before, $this->tenantSnapshot($tenant));
+
+        // Never store the password hash; record only that the password changed.
+        if (! empty($data['password'])) {
+            $changes['old']['password'] = null;
+            $changes['new']['password'] = 'diubah';
+        }
+
+        if ($changes['new'] !== []) {
+            AuditLogger::record(
+                AuditLog::EVENT_TENANT_UPDATED,
+                $tenant,
+                "Data penghuni {$tenant->name} diperbarui.",
+                $changes['old'],
+                $changes['new'],
+            );
+        }
 
         return redirect()->route('admin.tenants.index')->with('success', 'Data penghuni berhasil diperbarui.');
     }
@@ -102,7 +124,17 @@ class TenantController extends Controller
                 : 'Penghuni tidak dapat dihapus karena memiliki riwayat kontrak dan tagihan yang harus dipertahankan untuk audit dan laporan keuangan.');
         }
 
+        $snapshot = $this->tenantSnapshot($tenant);
+        $name = $tenant->name;
+
         $tenant->delete();
+
+        AuditLogger::record(
+            AuditLog::EVENT_TENANT_DELETED,
+            $tenant,
+            "Penghuni {$name} dihapus.",
+            $snapshot,
+        );
 
         return redirect()->route('admin.tenants.index')->with('success', 'Penghuni berhasil dihapus.');
     }
@@ -110,5 +142,13 @@ class TenantController extends Controller
     private function ensureTenant(User $tenant): void
     {
         abort_unless($tenant->role === User::ROLE_TENANT, 404);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function tenantSnapshot(User $tenant): array
+    {
+        return AuditLogger::snapshot($tenant, ['name', 'email', 'phone']);
     }
 }

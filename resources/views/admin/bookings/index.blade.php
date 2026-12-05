@@ -71,35 +71,40 @@
                                                 Batas: {{ $booking->expires_at->translatedFormat('d M Y H:i') }}
                                             </p>
                                         @endif
+                                        @if ($booking->admin_note)
+                                            <p class="mt-1 max-w-[220px] whitespace-normal text-[10px] leading-relaxed text-slate-600">
+                                                <span class="font-semibold">Catatan admin:</span> {{ $booking->admin_note }}
+                                            </p>
+                                        @endif
                                     </td>
                                     <td class="td-ui text-right">
                                         @if ($booking->isPending())
-                                            <div class="flex flex-wrap items-center justify-end gap-2">
-                                                <form method="POST" action="{{ route('admin.bookings.approve', $booking) }}">
-                                                    @csrf
-                                                    @method('PATCH')
+                                            <form method="POST" action="{{ route('admin.bookings.approve', $booking) }}" class="ml-auto flex w-56 flex-col gap-2">
+                                                @csrf
+                                                @method('PATCH')
+                                                <label for="admin_note_{{ $booking->id }}" class="sr-only">Catatan admin</label>
+                                                <textarea id="admin_note_{{ $booking->id }}" name="admin_note" rows="2" maxlength="500"
+                                                    class="field px-3 py-2 text-xs" placeholder="Catatan admin (opsional)">{{ old('admin_note') }}</textarea>
+                                                <div class="flex flex-wrap items-center justify-end gap-2">
                                                     <x-ui.button type="submit" size="sm">Setujui</x-ui.button>
-                                                </form>
-                                                <form method="POST" action="{{ route('admin.bookings.reject', $booking) }}">
-                                                    @csrf
-                                                    @method('PATCH')
-                                                    <x-ui.button type="submit" variant="quiet" size="sm">Tolak</x-ui.button>
-                                                </form>
-                                                <form method="POST" action="{{ route('admin.bookings.cancel', $booking) }}">
-                                                    @csrf
-                                                    @method('PATCH')
-                                                    <x-ui.button type="submit" variant="danger" size="sm">Batalkan</x-ui.button>
-                                                </form>
-                                            </div>
+                                                    <x-ui.button type="submit" formaction="{{ route('admin.bookings.reject', $booking) }}" variant="quiet" size="sm">Tolak</x-ui.button>
+                                                    <x-ui.button type="submit" formaction="{{ route('admin.bookings.cancel', $booking) }}" variant="danger" size="sm">Batalkan</x-ui.button>
+                                                </div>
+                                            </form>
                                         @elseif ($booking->status === \App\Models\Booking::STATUS_APPROVED && $booking->room->status !== \App\Models\Room::STATUS_OCCUPIED)
-                                            <div class="flex flex-wrap items-center justify-end gap-2">
+                                            <div class="ml-auto flex w-56 flex-col items-end gap-2">
                                                 <x-ui.button :href="route('admin.contracts.create', ['booking_id' => $booking->id])" size="sm">
                                                     Buat Kontrak
                                                 </x-ui.button>
-                                                <form method="POST" action="{{ route('admin.bookings.cancel', $booking) }}">
+                                                <form method="POST" action="{{ route('admin.bookings.cancel', $booking) }}" class="w-full space-y-2">
                                                     @csrf
                                                     @method('PATCH')
-                                                    <x-ui.button type="submit" variant="danger" size="sm">Batalkan</x-ui.button>
+                                                    <label for="admin_note_{{ $booking->id }}" class="sr-only">Catatan admin</label>
+                                                    <textarea id="admin_note_{{ $booking->id }}" name="admin_note" rows="2" maxlength="500"
+                                                        class="field px-3 py-2 text-xs" placeholder="Catatan pembatalan (opsional)">{{ old('admin_note') }}</textarea>
+                                                    <div class="flex justify-end">
+                                                        <x-ui.button type="submit" variant="danger" size="sm">Batalkan</x-ui.button>
+                                                    </div>
                                                 </form>
                                             </div>
                                         @else

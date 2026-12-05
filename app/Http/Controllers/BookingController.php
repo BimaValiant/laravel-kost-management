@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\Room;
+use App\Services\AuditLogger;
 use App\Services\BookingService;
 use App\Services\NotificationService;
 use Illuminate\Http\RedirectResponse;
@@ -52,6 +54,29 @@ class BookingController extends Controller
         });
 
         $notifications->bookingCreated($booking);
+
+        AuditLogger::record(
+            AuditLog::EVENT_BOOKING_CREATED,
+            $booking,
+            sprintf(
+                'Booking #%d atas nama %s untuk kamar %s dibuat.',
+                $booking->id,
+                $booking->name,
+                $booking->room->room_number,
+            ),
+            [],
+            [
+                'room_id' => $booking->room_id,
+                'name' => $booking->name,
+                'email' => $booking->email,
+                'phone' => $booking->phone,
+                'move_in_date' => $booking->move_in_date?->toDateString(),
+                'duration_months' => $booking->duration_months,
+                'notes' => $booking->notes,
+                'status' => $booking->status,
+                'expires_at' => $booking->expires_at?->toDateTimeString(),
+            ],
+        );
 
         return redirect()->route('home')->with(
             'booking_success',

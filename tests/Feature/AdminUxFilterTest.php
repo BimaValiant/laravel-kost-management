@@ -105,6 +105,58 @@ class AdminUxFilterTest extends TestCase
             ->assertSee('Budi Filter');
     }
 
+    public function test_invoice_index_can_filter_arbitrary_past_and_future_months(): void
+    {
+        $admin = User::where('email', 'admin@kost.test')->firstOrFail();
+        $tenant = User::factory()->create(['role' => User::ROLE_TENANT]);
+        $room = Room::where('status', Room::STATUS_AVAILABLE)->firstOrFail();
+        $contract = Contract::create([
+            'user_id' => $tenant->id,
+            'room_id' => $room->id,
+            'start_date' => now()->subYears(2)->toDateString(),
+            'end_date' => now()->addYear()->toDateString(),
+            'due_day' => 5,
+            'emergency_contact' => '08123456789',
+            'status' => Contract::STATUS_ACTIVE,
+        ]);
+
+        $pastMonth = now()->startOfMonth()->subMonths(18);
+        $futureMonth = now()->startOfMonth()->addMonths(6);
+
+        $pastInvoice = Invoice::create([
+            'contract_id' => $contract->id,
+            'invoice_number' => Invoice::generateInvoiceNumber(),
+            'billing_month' => $pastMonth,
+            'base_amount' => 1000000,
+            'additional_fee' => 0,
+            'total_amount' => 1000000,
+            'due_date' => $pastMonth->copy()->addDays(5),
+            'status' => Invoice::STATUS_UNPAID,
+        ]);
+        $futureInvoice = Invoice::create([
+            'contract_id' => $contract->id,
+            'invoice_number' => Invoice::generateInvoiceNumber(),
+            'billing_month' => $futureMonth,
+            'base_amount' => 1000000,
+            'additional_fee' => 0,
+            'total_amount' => 1000000,
+            'due_date' => $futureMonth->copy()->addDays(5),
+            'status' => Invoice::STATUS_UNPAID,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.invoices.index', ['month' => $pastMonth->format('Y-m')]))
+            ->assertOk()
+            ->assertSee($pastInvoice->invoice_number)
+            ->assertDontSee($futureInvoice->invoice_number);
+
+        $this->actingAs($admin)
+            ->get(route('admin.invoices.index', ['month' => $futureMonth->format('Y-m')]))
+            ->assertOk()
+            ->assertSee($futureInvoice->invoice_number)
+            ->assertDontSee($pastInvoice->invoice_number);
+    }
+
     public function test_complaint_index_supports_search_status_and_pagination(): void
     {
         $admin = User::where('email', 'admin@kost.test')->firstOrFail();

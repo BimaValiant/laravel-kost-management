@@ -13,7 +13,7 @@ class InvoiceReminderCommand extends Command
                             {--days=3 : Number of days before due date}
                             {--month= : Optional billing month (Y-m)}';
 
-    protected $description = 'Send WhatsApp reminders for unpaid invoices due in N days (default: H-3)';
+    protected $description = 'Queue WhatsApp reminders for unpaid invoices due in N days (default: H-3)';
 
     public function handle(WhatsAppService $whatsapp, NotificationService $notifications): int
     {
@@ -41,7 +41,7 @@ class InvoiceReminderCommand extends Command
         }
 
         $this->info(sprintf(
-            'Pengingat H-%d: %d tagihan ditemukan, %d pesan berhasil dikirim.',
+            'Pengingat H-%d: %d tagihan ditemukan, %d pesan WhatsApp masuk antrean.',
             $days,
             $invoices->count(),
             $sent,

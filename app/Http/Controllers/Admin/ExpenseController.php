@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StoreExpenseRequest;
 use App\Http\Requests\Admin\UpdateExpenseRequest;
+use App\Models\AuditLog;
 use App\Models\Expense;
 use App\Models\Property;
+use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -61,7 +63,15 @@ class ExpenseController extends Controller
 
     public function store(StoreExpenseRequest $request): RedirectResponse
     {
-        Expense::create($request->validated());
+        $expense = Expense::create($request->validated());
+
+        AuditLogger::record(
+            AuditLog::EVENT_EXPENSE_CREATED,
+            $expense,
+            "Pengeluaran {$expense->title} dicatat.",
+            [],
+            $this->expenseSnapshot($expense),
+        );
 
         return redirect()->route('admin.expenses.index')
             ->with('success', 'Pengeluaran berhasil dicatat.');
@@ -77,7 +87,21 @@ class ExpenseController extends Controller
 
     public function update(UpdateExpenseRequest $request, Expense $expense): RedirectResponse
     {
+        $before = $this->expenseSnapshot($expense);
+
         $expense->update($request->validated());
+
+        $changes = AuditLogger::diff($before, $this->expenseSnapshot($expense->fresh()));
+
+        if ($changes['new'] !== []) {
+            AuditLogger::record(
+                AuditLog::EVENT_EXPENSE_UPDATED,
+                $expense,
+                "Pengeluaran {$expense->title} diperbarui.",
+                $changes['old'],
+                $changes['new'],
+            );
+        }
 
         return redirect()->route('admin.expenses.index')
             ->with('success', 'Pengeluaran berhasil diperbarui.');
@@ -85,8 +109,32 @@ class ExpenseController extends Controller
 
     public function destroy(Expense $expense): RedirectResponse
     {
+        $snapshot = $this->expenseSnapshot($expense);
+        $title = $expense->title;
+
         $expense->delete();
 
+        AuditLogger::record(
+            AuditLog::EVENT_EXPENSE_DELETED,
+            $expense,
+            "Pengeluaran {$title} dihapus.",
+            $snapshot,
+        );
+
         return back()->with('success', 'Pengeluaran berhasil dihapus.');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function expenseSnapshot(Expense $expense): array
+    {
+        return AuditLogger::snapshot($expense, [
+            'property_id',
+            'title',
+            'amount',
+            'expense_date',
+            'category',
+        ]);
     }
 }

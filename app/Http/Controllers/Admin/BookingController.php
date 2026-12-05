@@ -51,6 +51,8 @@ class BookingController extends Controller
             'admin_note' => ['nullable', 'string', 'max:500'],
         ]);
 
+        $oldStatus = $booking->status;
+
         $booking->update([
             'status' => Booking::STATUS_APPROVED,
             'admin_note' => $data['admin_note'] ?? null,
@@ -58,6 +60,25 @@ class BookingController extends Controller
             'reviewed_at' => now(),
             'expires_at' => $bookings->approvalDeadline($booking),
         ]);
+
+        $booking->loadMissing('room');
+
+        AuditLogger::record(
+            AuditLog::EVENT_BOOKING_APPROVED,
+            $booking,
+            sprintf(
+                'Booking #%d atas nama %s untuk kamar %s disetujui.',
+                $booking->id,
+                $booking->name,
+                $booking->room->room_number,
+            ),
+            ['status' => $oldStatus],
+            [
+                'status' => $booking->status,
+                'admin_note' => $booking->admin_note,
+                'expires_at' => $booking->expires_at?->toDateTimeString(),
+            ],
+        );
 
         return back()->with('success', "Booking atas nama {$booking->name} disetujui.");
     }
@@ -67,6 +88,8 @@ class BookingController extends Controller
         $data = $request->validate([
             'admin_note' => ['nullable', 'string', 'max:500'],
         ]);
+
+        $oldStatus = $booking->status;
 
         $closed = $bookings->close(
             $booking,
@@ -79,6 +102,23 @@ class BookingController extends Controller
         if (! $closed) {
             return back()->with('error', 'Pengajuan booking ini sudah diproses.');
         }
+
+        AuditLogger::record(
+            AuditLog::EVENT_BOOKING_REJECTED,
+            $closed,
+            sprintf(
+                'Booking #%d atas nama %s untuk kamar %s ditolak admin.',
+                $closed->id,
+                $closed->name,
+                $closed->room->room_number,
+            ),
+            ['status' => $oldStatus],
+            [
+                'status' => Booking::STATUS_REJECTED,
+                'admin_note' => $closed->admin_note,
+                'room_status' => $closed->room->status,
+            ],
+        );
 
         return back()->with('success', "Booking atas nama {$booking->name} ditolak dan kamar kembali tersedia.");
     }

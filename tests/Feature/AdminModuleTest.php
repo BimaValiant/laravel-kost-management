@@ -8,6 +8,7 @@ use App\Models\Invoice;
 use App\Models\Property;
 use App\Models\Room;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
@@ -106,6 +107,84 @@ class AdminModuleTest extends TestCase
         $this->assertSame(Room::STATUS_OCCUPIED, $room->fresh()->status);
         Storage::disk('local')->assertExists($user->contracts()->firstOrFail()->ktp_photo_path);
         $this->assertEquals((float) $room->price_monthly, (float) $user->contracts()->firstOrFail()->rent_amount);
+    }
+
+    public function test_admin_can_link_contract_to_existing_tenant_account(): void
+    {
+        Storage::fake('local');
+
+        $this->actingAs(User::where('email', 'admin@kost.test')->firstOrFail());
+
+        $tenant = User::factory()->create([
+            'name' => 'Tenant Mandiri',
+            'email' => 'tenant-mandiri@example.test',
+            'role' => User::ROLE_TENANT,
+            'password' => Hash::make('rahasia-lama'),
+        ]);
+
+        $room = Room::where('status', Room::STATUS_AVAILABLE)->firstOrFail();
+
+        $this->post(route('admin.contracts.store'), [
+            'user_id' => $tenant->id,
+            'room_id' => $room->id,
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addYear()->toDateString(),
+            'due_day' => 5,
+            'ktp_photo' => UploadedFile::fake()->image('ktp.jpg'),
+            'emergency_contact' => '08123456789',
+            'status' => Contract::STATUS_ACTIVE,
+        ])->assertRedirect(route('admin.contracts.index'));
+
+        $tenant->refresh();
+
+        $this->assertSame(1, $tenant->contracts()->count());
+        $this->assertSame($room->id, $tenant->contracts()->firstOrFail()->room_id);
+        $this->assertSame('Tenant Mandiri', $tenant->name);
+        $this->assertSame('tenant-mandiri@example.test', $tenant->email);
+        $this->assertTrue(Hash::check('rahasia-lama', $tenant->password));
+        $this->assertSame(1, User::where('email', 'tenant-mandiri@example.test')->count());
+        $this->assertSame(Room::STATUS_OCCUPIED, $room->fresh()->status);
+    }
+
+    public function test_existing_tenant_with_active_contract_cannot_be_linked_again(): void
+    {
+        Storage::fake('local');
+
+        $this->actingAs(User::where('email', 'admin@kost.test')->firstOrFail());
+
+        $tenant = User::factory()->create(['role' => User::ROLE_TENANT]);
+        $occupiedRoom = Room::where('status', Room::STATUS_AVAILABLE)->firstOrFail();
+
+        Contract::create([
+            'user_id' => $tenant->id,
+            'room_id' => $occupiedRoom->id,
+            'rent_amount' => $occupiedRoom->price_monthly,
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addYear()->toDateString(),
+            'due_day' => 5,
+            'ktp_photo_path' => 'ktp/existing.jpg',
+            'emergency_contact' => '08123456789',
+            'status' => Contract::STATUS_ACTIVE,
+        ]);
+
+        $availableRoom = Room::where('status', Room::STATUS_AVAILABLE)->firstOrFail();
+
+        $this->from(route('admin.contracts.create'))
+            ->post(route('admin.contracts.store'), [
+                'user_id' => $tenant->id,
+                'room_id' => $availableRoom->id,
+                'start_date' => now()->toDateString(),
+                'end_date' => now()->addYear()->toDateString(),
+                'due_day' => 5,
+                'ktp_photo' => UploadedFile::fake()->image('ktp.jpg'),
+                'emergency_contact' => '08123456789',
+                'status' => Contract::STATUS_ACTIVE,
+            ])
+            ->assertRedirect(route('admin.contracts.create'))
+            ->assertSessionHasErrors('user_id');
+
+        $this->assertSame(1, Contract::where('user_id', $tenant->id)->count());
+        $this->assertSame(Room::STATUS_AVAILABLE, $availableRoom->fresh()->status);
     }
 
     public function test_invoice_generation_is_idempotent_and_additional_fee_updates_total(): void
@@ -429,14 +508,14 @@ class AdminModuleTest extends TestCase
         try {
             $tenant->delete();
             $this->fail('Deleting a tenant with contract history should be restricted by the database.');
-        } catch (\Illuminate\Database\QueryException) {
+        } catch (QueryException) {
             // expected
         }
 
         try {
             $contract->delete();
             $this->fail('Deleting a contract with invoices should be restricted by the database.');
-        } catch (\Illuminate\Database\QueryException) {
+        } catch (QueryException) {
             // expected
         }
 

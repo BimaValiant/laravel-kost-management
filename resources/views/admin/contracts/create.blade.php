@@ -12,7 +12,16 @@
             </div>
         @endif
 
-        <form method="POST" action="{{ route('admin.contracts.store') }}" enctype="multipart/form-data" class="space-y-6">
+        @php
+            $oldTenantId = old('user_id');
+            $suggestedTenantId = $booking ? $tenants->firstWhere('email', $booking->email)?->id : null;
+            $selectedTenantId = $oldTenantId !== null
+                ? ($tenants->contains('id', (int) $oldTenantId) ? (int) $oldTenantId : null)
+                : $suggestedTenantId;
+        @endphp
+
+        <form method="POST" action="{{ route('admin.contracts.store') }}" enctype="multipart/form-data" class="space-y-6"
+            x-data="{ existingTenant: @js((bool) $selectedTenantId) }">
             @csrf
             @if ($booking)
                 <input type="hidden" name="booking_id" value="{{ $booking->id }}">
@@ -25,26 +34,43 @@
                     <span class="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">01</span>
                     <div>
                         <h2 class="display text-2xl">Data penghuni</h2>
-                        <p class="mt-1 text-[11px] text-muted">Akun tenant dibuat otomatis dari data ini.</p>
+                        <p class="mt-1 text-[11px] text-muted">Hubungkan akun tenant yang sudah mendaftar sendiri, atau buat akun baru.</p>
                     </div>
                 </div>
 
-                <div class="mt-7 grid grid-cols-1 gap-6 sm:grid-cols-2">
-                    <x-ui.field label="Nama lengkap" for="name">
-                        <input type="text" id="name" name="name" value="{{ old('name', $booking?->name) }}" required class="field" autocomplete="name">
+                <div class="mt-7 space-y-6">
+                    <x-ui.field label="Akun tenant" for="user_id" hint="Pilih akun tenant yang sudah mendaftar sendiri di halaman publik. Biarkan kosong untuk membuat akun baru.">
+                        <select id="user_id" name="user_id" class="field" x-on:change="existingTenant = $event.target.value !== ''">
+                            <option value="">&mdash; Buat akun baru &mdash;</option>
+                            @foreach ($tenants as $tenant)
+                                <option value="{{ $tenant->id }}" @selected((string) $selectedTenantId === (string) $tenant->id)>
+                                    {{ $tenant->name }} &mdash; {{ $tenant->email }}
+                                </option>
+                            @endforeach
+                        </select>
+                        @if ($tenants->isEmpty())
+                            <p class="mt-2 text-xs font-medium text-slate-500">Belum ada akun tenant terdaftar tanpa kontrak aktif. Isi data di bawah untuk membuat akun baru.</p>
+                        @endif
                     </x-ui.field>
-                    <x-ui.field label="Email" for="email">
-                        <input type="email" id="email" name="email" value="{{ old('email', $booking?->email) }}" required class="field" autocomplete="email">
-                    </x-ui.field>
-                    <x-ui.field label="Nomor WhatsApp" for="phone" hint="Opsional, dipakai untuk notifikasi tagihan.">
-                        <input type="text" id="phone" name="phone" value="{{ old('phone', $booking?->phone) }}" class="field" placeholder="08xxxxxxxxxx">
-                    </x-ui.field>
-                    <x-ui.field label="Kata sandi akun" for="password" hint="Minimal 8 karakter. Sampaikan ke penghuni setelah pendaftaran.">
-                        <input type="text" id="password" name="password" value="{{ old('password') }}" required minlength="8" class="field">
-                    </x-ui.field>
-                    <x-ui.field label="Kontak darurat" for="emergency_contact" class="sm:col-span-2">
-                        <input type="text" id="emergency_contact" name="emergency_contact" value="{{ old('emergency_contact') }}" required class="field" placeholder="Nama & nomor telepon">
-                    </x-ui.field>
+
+                    <div x-show="existingTenant" x-cloak class="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs leading-relaxed text-slate-700">
+                        Akun tenant yang dipilih akan dihubungkan ke kontrak ini. Nama, email, dan kata sandi akun tidak diubah.
+                    </div>
+
+                    <div class="grid grid-cols-1 gap-6 sm:grid-cols-2" x-show="! existingTenant" x-cloak>
+                        <x-ui.field label="Nama lengkap" for="name">
+                            <input type="text" id="name" name="name" value="{{ old('name', $booking?->name) }}" required class="field" autocomplete="name" x-bind:disabled="existingTenant">
+                        </x-ui.field>
+                        <x-ui.field label="Email" for="email">
+                            <input type="email" id="email" name="email" value="{{ old('email', $booking?->email) }}" required class="field" autocomplete="email" x-bind:disabled="existingTenant">
+                        </x-ui.field>
+                        <x-ui.field label="Nomor WhatsApp" for="phone" hint="Opsional, dipakai untuk notifikasi tagihan.">
+                            <input type="text" id="phone" name="phone" value="{{ old('phone', $booking?->phone) }}" class="field" placeholder="08xxxxxxxxxx" x-bind:disabled="existingTenant">
+                        </x-ui.field>
+                        <x-ui.field label="Kata sandi akun" for="password" hint="Minimal 8 karakter. Sampaikan ke penghuni setelah pendaftaran.">
+                            <input type="text" id="password" name="password" value="{{ old('password') }}" required minlength="8" class="field" x-bind:disabled="existingTenant">
+                        </x-ui.field>
+                    </div>
                 </div>
             </section>
 
@@ -94,6 +120,9 @@
                                 <option value="{{ $status }}" @selected(old('status', 'active') === $status)>{{ Str::headline($status) }}</option>
                             @endforeach
                         </select>
+                    </x-ui.field>
+                    <x-ui.field label="Kontak darurat" for="emergency_contact" class="sm:col-span-2">
+                        <input type="text" id="emergency_contact" name="emergency_contact" value="{{ old('emergency_contact') }}" required class="field" placeholder="Nama & nomor telepon">
                     </x-ui.field>
                     <x-ui.field label="Foto KTP (JPG/PNG, maks. 2 MB)" for="ktp_photo" class="sm:col-span-2">
                         <input type="file" id="ktp_photo" name="ktp_photo" accept="image/*" required class="field file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-xs file:font-semibold file:text-[#254EDB] hover:file:bg-blue-100">

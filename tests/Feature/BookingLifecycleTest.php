@@ -53,6 +53,36 @@ class BookingLifecycleTest extends TestCase
         );
     }
 
+    public function test_admin_booking_page_exposes_an_admin_note_field(): void
+    {
+        $admin = User::where('email', 'admin@kost.test')->firstOrFail();
+        $this->createBooking();
+
+        $this->actingAs($admin)
+            ->get(route('admin.bookings.index'))
+            ->assertOk()
+            ->assertSee('name="admin_note"', false);
+    }
+
+    public function test_admin_note_is_saved_when_reviewing_a_booking(): void
+    {
+        $admin = User::where('email', 'admin@kost.test')->firstOrFail();
+
+        $approved = $this->createBooking(['email' => 'approve@example.com']);
+        $this->actingAs($admin)
+            ->patch(route('admin.bookings.approve', $approved), ['admin_note' => 'Silakan datang ke kantor.'])
+            ->assertRedirect();
+
+        $this->assertSame('Silakan datang ke kantor.', $approved->fresh()->admin_note);
+
+        $rejected = $this->createBooking(['email' => 'reject@example.com']);
+        $this->actingAs($admin)
+            ->patch(route('admin.bookings.reject', $rejected), ['admin_note' => 'Kamar sudah terisi.'])
+            ->assertRedirect();
+
+        $this->assertSame('Kamar sudah terisi.', $rejected->fresh()->admin_note);
+    }
+
     public function test_admin_cancel_releases_a_pending_booking(): void
     {
         $admin = User::where('email', 'admin@kost.test')->firstOrFail();
@@ -97,6 +127,72 @@ class BookingLifecycleTest extends TestCase
 
         $this->assertSame(Booking::STATUS_CANCELLED, $booking->fresh()->status);
         $this->assertSame(Room::STATUS_AVAILABLE, $room->fresh()->status);
+    }
+
+    public function test_admin_cannot_release_room_held_by_a_pending_booking(): void
+    {
+        $admin = User::where('email', 'admin@kost.test')->firstOrFail();
+        $booking = $this->createBooking();
+        $room = $booking->room;
+
+        $this->actingAs($admin)
+            ->patch(route('admin.rooms.status', $room), ['status' => Room::STATUS_AVAILABLE])
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->assertSame(Room::STATUS_BOOKED, $room->fresh()->status);
+        $this->assertSame(Booking::STATUS_PENDING, $booking->fresh()->status);
+
+        // The room must stay unbookable while the pending booking still holds it.
+        $this->post(route('bookings.store'), [
+            'room_id' => $room->id,
+            'name' => 'Penyusup',
+            'email' => 'penyusup@example.com',
+            'phone' => '081200000001',
+            'move_in_date' => now()->addDays(5)->toDateString(),
+            'duration_months' => 3,
+        ])->assertSessionHasErrors('room_id');
+    }
+
+    public function test_admin_cannot_release_room_held_by_an_approved_booking(): void
+    {
+        $admin = User::where('email', 'admin@kost.test')->firstOrFail();
+        $booking = $this->createBooking();
+        $room = $booking->room;
+
+        $this->actingAs($admin)
+            ->patch(route('admin.bookings.approve', $booking))
+            ->assertRedirect();
+
+        $this->actingAs($admin)
+            ->patch(route('admin.rooms.status', $room), ['status' => Room::STATUS_AVAILABLE])
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->assertSame(Room::STATUS_BOOKED, $room->fresh()->status);
+        $this->assertSame(Booking::STATUS_APPROVED, $booking->fresh()->status);
+    }
+
+    public function test_admin_cannot_release_booked_room_through_the_edit_form(): void
+    {
+        $admin = User::where('email', 'admin@kost.test')->firstOrFail();
+        $booking = $this->createBooking();
+        $room = $booking->room;
+
+        $this->actingAs($admin)
+            ->put(route('admin.rooms.update', $room), [
+                'property_id' => $room->property_id,
+                'room_number' => $room->room_number,
+                'type' => $room->type,
+                'price_monthly' => $room->price_monthly,
+                'facilities' => $room->facilities,
+                'status' => Room::STATUS_AVAILABLE,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->assertSame(Room::STATUS_BOOKED, $room->fresh()->status);
+        $this->assertSame(Booking::STATUS_PENDING, $booking->fresh()->status);
     }
 
     public function test_admin_cannot_cancel_a_finished_booking(): void

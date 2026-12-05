@@ -6,7 +6,7 @@
     <div class="space-y-7">
         <div class="flex flex-wrap items-end justify-between gap-4">
             <p class="max-w-2xl text-sm leading-relaxed text-muted">
-                Catatan perubahan tagihan, pembayaran Midtrans, dan kontrak beserta pelakunya. Gunakan halaman ini untuk menelusuri riwayat saat terjadi sengketa data.
+                Catatan perubahan tagihan, pembayaran Midtrans, kontrak, booking, properti, kamar, penghuni, dan pengeluaran beserta pelakunya. Gunakan halaman ini untuk menelusuri riwayat saat terjadi sengketa data.
             </p>
         </div>
 
@@ -78,10 +78,8 @@
                                         @endif
                                     </td>
                                     <td class="td-ui whitespace-nowrap text-xs">
-                                        @if ($log->auditable instanceof \App\Models\Invoice)
-                                            <a href="{{ route('admin.invoices.history', $log->auditable) }}" class="link">{{ $log->subjectLabel() }}</a>
-                                        @elseif ($log->auditable instanceof \App\Models\Contract)
-                                            <a href="{{ route('admin.contracts.edit', $log->auditable) }}" class="link">{{ $log->subjectLabel() }}</a>
+                                        @if ($url = $log->subjectUrl())
+                                            <a href="{{ $url }}" class="link">{{ $log->subjectLabel() }}</a>
                                         @else
                                             <span class="text-slate-500">{{ $log->subjectLabel() }}</span>
                                         @endif
@@ -102,10 +100,8 @@
                                         <x-ui.badge :tone="$log->tone()">{{ $log->label() }}</x-ui.badge>
                                     </div>
                                 </div>
-                                @if ($log->auditable instanceof \App\Models\Invoice)
-                                    <a href="{{ route('admin.invoices.history', $log->auditable) }}" class="link shrink-0 text-[11px] font-semibold">{{ $log->subjectLabel() }}</a>
-                                @elseif ($log->auditable instanceof \App\Models\Contract)
-                                    <a href="{{ route('admin.contracts.edit', $log->auditable) }}" class="link shrink-0 text-[11px] font-semibold">{{ $log->subjectLabel() }}</a>
+                                @if ($url = $log->subjectUrl())
+                                    <a href="{{ $url }}" class="link shrink-0 text-[11px] font-semibold">{{ $log->subjectLabel() }}</a>
                                 @else
                                     <span class="shrink-0 text-[11px] font-semibold text-slate-400">{{ $log->subjectLabel() }}</span>
                                 @endif

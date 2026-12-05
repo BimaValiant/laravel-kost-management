@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Storage;
 
 class Complaint extends Model
 {
@@ -31,6 +32,15 @@ class Complaint extends Model
         'status',
         'admin_reply',
     ];
+
+    protected static function booted(): void
+    {
+        static::deleted(function (Complaint $complaint) {
+            if ($complaint->photo_path) {
+                Storage::disk('local')->delete($complaint->photo_path);
+            }
+        });
+    }
 
     public function user(): BelongsTo
     {

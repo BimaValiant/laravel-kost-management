@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StorePropertyRequest;
 use App\Http\Requests\Admin\UpdatePropertyRequest;
+use App\Models\AuditLog;
 use App\Models\Property;
+use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -41,7 +43,15 @@ class PropertyController extends Controller
 
     public function store(StorePropertyRequest $request): RedirectResponse
     {
-        Property::create($request->validated());
+        $property = Property::create($request->validated());
+
+        AuditLogger::record(
+            AuditLog::EVENT_PROPERTY_CREATED,
+            $property,
+            "Properti {$property->name} ditambahkan.",
+            [],
+            $this->propertySnapshot($property),
+        );
 
         return redirect()->route('admin.properties.index')
             ->with('success', 'Properti berhasil ditambahkan.');
@@ -54,7 +64,21 @@ class PropertyController extends Controller
 
     public function update(UpdatePropertyRequest $request, Property $property): RedirectResponse
     {
+        $before = $this->propertySnapshot($property);
+
         $property->update($request->validated());
+
+        $changes = AuditLogger::diff($before, $this->propertySnapshot($property->fresh()));
+
+        if ($changes['new'] !== []) {
+            AuditLogger::record(
+                AuditLog::EVENT_PROPERTY_UPDATED,
+                $property,
+                "Properti {$property->name} diperbarui.",
+                $changes['old'],
+                $changes['new'],
+            );
+        }
 
         return redirect()->route('admin.properties.index')
             ->with('success', 'Properti berhasil diperbarui.');
@@ -66,9 +90,27 @@ class PropertyController extends Controller
             return back()->with('error', 'Properti tidak dapat dihapus karena masih memiliki kamar.');
         }
 
+        $snapshot = $this->propertySnapshot($property);
+        $name = $property->name;
+
         $property->delete();
+
+        AuditLogger::record(
+            AuditLog::EVENT_PROPERTY_DELETED,
+            $property,
+            "Properti {$name} dihapus.",
+            $snapshot,
+        );
 
         return redirect()->route('admin.properties.index')
             ->with('success', 'Properti berhasil dihapus.');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function propertySnapshot(Property $property): array
+    {
+        return AuditLogger::snapshot($property, ['name', 'address', 'description']);
     }
 }

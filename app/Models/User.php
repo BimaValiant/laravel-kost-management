@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Storage;
 
 class User extends Authenticatable implements MustVerifyEmail
 {
@@ -17,6 +18,15 @@ class User extends Authenticatable implements MustVerifyEmail
     public const ROLE_ADMIN = 'admin';
 
     public const ROLE_TENANT = 'tenant';
+
+    /**
+     * Private file paths captured before deletion. Related contracts and
+     * complaints are removed by database cascades, which do not fire model
+     * events for the child rows.
+     *
+     * @var list<string>
+     */
+    protected array $localPhotosToDelete = [];
 
     /**
      * The attributes that are mass assignable.
@@ -52,6 +62,29 @@ class User extends Authenticatable implements MustVerifyEmail
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::deleting(function (User $user) {
+            $paths = $user->complaints()
+                ->whereNotNull('photo_path')
+                ->pluck('photo_path')
+                ->all();
+
+            $paths = array_merge($paths, $user->contracts()
+                ->whereNotNull('ktp_photo_path')
+                ->pluck('ktp_photo_path')
+                ->all());
+
+            $user->localPhotosToDelete = array_values(array_unique(array_filter($paths)));
+        });
+
+        static::deleted(function (User $user) {
+            if ($user->localPhotosToDelete !== []) {
+                Storage::disk('local')->delete($user->localPhotosToDelete);
+            }
+        });
     }
 
     public function contracts(): HasMany

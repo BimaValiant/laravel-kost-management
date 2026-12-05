@@ -6,10 +6,24 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Storage;
 
 class Room extends Model
 {
     use HasFactory;
+
+    /**
+     * Paths captured before deletion so files can be removed once the row is
+     * actually gone (the related rows are removed by a database cascade).
+     *
+     * @var list<string>
+     */
+    protected array $publicPhotosToDelete = [];
+
+    /**
+     * @var list<string>
+     */
+    protected array $localPhotosToDelete = [];
 
     public const STATUS_AVAILABLE = 'available';
 
@@ -54,6 +68,31 @@ class Room extends Model
         'price_monthly' => 'decimal:2',
     ];
 
+    protected static function booted(): void
+    {
+        // Room photos are removed by the database cascade, which does not fire
+        // model events. Capture every path first, then delete the files only
+        // after the room row has been deleted successfully.
+        static::deleting(function (Room $room) {
+            $room->publicPhotosToDelete = $room->allPhotoPaths();
+
+            $room->localPhotosToDelete = $room->complaints()
+                ->whereNotNull('photo_path')
+                ->pluck('photo_path')
+                ->all();
+        });
+
+        static::deleted(function (Room $room) {
+            if ($room->publicPhotosToDelete !== []) {
+                Storage::disk('public')->delete($room->publicPhotosToDelete);
+            }
+
+            if ($room->localPhotosToDelete !== []) {
+                Storage::disk('local')->delete($room->localPhotosToDelete);
+            }
+        });
+    }
+
     public function property(): BelongsTo
     {
         return $this->belongsTo(Property::class);
@@ -62,6 +101,11 @@ class Room extends Model
     public function contracts(): HasMany
     {
         return $this->hasMany(Contract::class);
+    }
+
+    public function bookings(): HasMany
+    {
+        return $this->hasMany(Booking::class);
     }
 
     public function complaints(): HasMany
@@ -93,5 +137,12 @@ class Room extends Model
     public function isAvailable(): bool
     {
         return $this->status === self::STATUS_AVAILABLE;
+    }
+
+    public function hasOpenBookings(): bool
+    {
+        return $this->bookings()
+            ->whereIn('status', [Booking::STATUS_PENDING, Booking::STATUS_APPROVED])
+            ->exists();
     }
 }

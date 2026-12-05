@@ -39,9 +39,41 @@ class AuditLog extends Model
 
     public const EVENT_CONTRACT_ENDED = 'contract.ended';
 
+    public const EVENT_BOOKING_CREATED = 'booking.created';
+
+    public const EVENT_BOOKING_APPROVED = 'booking.approved';
+
+    public const EVENT_BOOKING_REJECTED = 'booking.rejected';
+
     public const EVENT_BOOKING_CANCELLED = 'booking.cancelled';
 
     public const EVENT_BOOKING_EXPIRED = 'booking.expired';
+
+    public const EVENT_PROPERTY_CREATED = 'property.created';
+
+    public const EVENT_PROPERTY_UPDATED = 'property.updated';
+
+    public const EVENT_PROPERTY_DELETED = 'property.deleted';
+
+    public const EVENT_ROOM_CREATED = 'room.created';
+
+    public const EVENT_ROOM_UPDATED = 'room.updated';
+
+    public const EVENT_ROOM_STATUS_CHANGED = 'room.status_changed';
+
+    public const EVENT_ROOM_DELETED = 'room.deleted';
+
+    public const EVENT_TENANT_CREATED = 'tenant.created';
+
+    public const EVENT_TENANT_UPDATED = 'tenant.updated';
+
+    public const EVENT_TENANT_DELETED = 'tenant.deleted';
+
+    public const EVENT_EXPENSE_CREATED = 'expense.created';
+
+    public const EVENT_EXPENSE_UPDATED = 'expense.updated';
+
+    public const EVENT_EXPENSE_DELETED = 'expense.deleted';
 
     public const EVENT_LABELS = [
         self::EVENT_INVOICE_PAID_MANUAL => 'Tagihan ditandai lunas',
@@ -59,14 +91,34 @@ class AuditLog extends Model
         self::EVENT_CONTRACT_UPDATED => 'Kontrak diperbarui',
         self::EVENT_CONTRACT_EXTENDED => 'Kontrak diperpanjang',
         self::EVENT_CONTRACT_ENDED => 'Kontrak diakhiri',
+        self::EVENT_BOOKING_CREATED => 'Booking dibuat',
+        self::EVENT_BOOKING_APPROVED => 'Booking disetujui',
+        self::EVENT_BOOKING_REJECTED => 'Booking ditolak',
         self::EVENT_BOOKING_CANCELLED => 'Booking dibatalkan',
         self::EVENT_BOOKING_EXPIRED => 'Booking kedaluwarsa',
+        self::EVENT_PROPERTY_CREATED => 'Properti ditambahkan',
+        self::EVENT_PROPERTY_UPDATED => 'Properti diperbarui',
+        self::EVENT_PROPERTY_DELETED => 'Properti dihapus',
+        self::EVENT_ROOM_CREATED => 'Kamar ditambahkan',
+        self::EVENT_ROOM_UPDATED => 'Kamar diperbarui',
+        self::EVENT_ROOM_STATUS_CHANGED => 'Status kamar diubah',
+        self::EVENT_ROOM_DELETED => 'Kamar dihapus',
+        self::EVENT_TENANT_CREATED => 'Penghuni ditambahkan',
+        self::EVENT_TENANT_UPDATED => 'Penghuni diperbarui',
+        self::EVENT_TENANT_DELETED => 'Penghuni dihapus',
+        self::EVENT_EXPENSE_CREATED => 'Pengeluaran dicatat',
+        self::EVENT_EXPENSE_UPDATED => 'Pengeluaran diperbarui',
+        self::EVENT_EXPENSE_DELETED => 'Pengeluaran dihapus',
     ];
 
     public const CATEGORIES = [
         'invoice' => 'Tagihan & pembayaran',
         'contract' => 'Kontrak',
         'booking' => 'Booking',
+        'property' => 'Properti',
+        'room' => 'Kamar',
+        'tenant' => 'Penghuni',
+        'expense' => 'Pengeluaran',
     ];
 
     protected $fillable = [
@@ -104,25 +156,61 @@ class AuditLog extends Model
     public function tone(): string
     {
         return match (true) {
-            str_contains($this->event, 'paid') => 'live',
+            str_contains($this->event, 'deleted'), str_contains($this->event, 'rejected'),
             str_contains($this->event, 'failed'), str_contains($this->event, 'ignored'),
             str_contains($this->event, 'refunded'), str_contains($this->event, 'chargeback') => 'alert',
+            str_contains($this->event, 'paid'), str_contains($this->event, 'created'),
+            str_contains($this->event, 'approved') => 'live',
             str_contains($this->event, 'pending') => 'warn',
-            str_contains($this->event, 'cancelled'), str_contains($this->event, 'expired') => 'warn',
+            str_contains($this->event, 'cancelled'), str_contains($this->event, 'expired'),
+            str_contains($this->event, 'status_changed') => 'warn',
             default => 'quiet',
         };
     }
 
     public function subjectLabel(): string
     {
+        $old = $this->old_values ?? [];
+
         if (! $this->auditable) {
-            return '—';
+            return match ($this->auditable_type) {
+                Property::class => $old['name'] ?? 'Properti #'.$this->auditable_id,
+                Room::class => isset($old['room_number']) ? 'Kamar '.$old['room_number'] : 'Kamar #'.$this->auditable_id,
+                Expense::class => $old['title'] ?? 'Pengeluaran #'.$this->auditable_id,
+                User::class => $old['name'] ?? 'Penghuni #'.$this->auditable_id,
+                Booking::class => isset($old['name'])
+                    ? 'Booking #'.$this->auditable_id.' - '.$old['name']
+                    : 'Booking #'.$this->auditable_id,
+                default => '—',
+            };
         }
 
         return match ($this->auditable_type) {
             Invoice::class => $this->auditable->invoice_number,
             Contract::class => 'Kontrak #'.$this->auditable_id,
+            Property::class => $this->auditable->name,
+            Room::class => 'Kamar '.$this->auditable->room_number,
+            Expense::class => $this->auditable->title,
+            Booking::class => 'Booking #'.$this->auditable_id.' - '.$this->auditable->name,
+            User::class => $this->auditable->name,
             default => class_basename($this->auditable_type).' #'.$this->auditable_id,
+        };
+    }
+
+    public function subjectUrl(): ?string
+    {
+        if (! $this->auditable) {
+            return null;
+        }
+
+        return match ($this->auditable_type) {
+            Invoice::class => route('admin.invoices.history', $this->auditable),
+            Contract::class => route('admin.contracts.edit', $this->auditable),
+            Property::class => route('admin.properties.edit', $this->auditable),
+            Room::class => route('admin.rooms.edit', $this->auditable),
+            Expense::class => route('admin.expenses.edit', $this->auditable),
+            User::class => route('admin.tenants.show', $this->auditable),
+            default => null,
         };
     }
 

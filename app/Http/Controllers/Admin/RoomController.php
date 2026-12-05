@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StoreRoomRequest;
 use App\Http\Requests\Admin\UpdateRoomRequest;
+use App\Models\AuditLog;
 use App\Models\Contract;
 use App\Models\Property;
 use App\Models\Room;
+use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -109,6 +111,7 @@ class RoomController extends Controller
 
         $room = $property->rooms()->create($data);
         $this->storeGalleryPhotos($request, $room);
+        $this->recordRoomCreated($room, $property);
 
         return redirect()->route('admin.rooms.index')
             ->with('success', 'Kamar berhasil ditambahkan.');
@@ -126,6 +129,7 @@ class RoomController extends Controller
 
         $room = $property->rooms()->create($data);
         $this->storeGalleryPhotos($request, $room);
+        $this->recordRoomCreated($room, $property);
 
         return redirect()->route('admin.properties.rooms.index', $property)
             ->with('success', 'Kamar berhasil ditambahkan.');
@@ -159,9 +163,15 @@ class RoomController extends Controller
 
     public function updateGlobal(UpdateRoomRequest $request, Room $room): RedirectResponse
     {
+        if ($error = $this->roomStatusChangeError($room, $request->string('status')->toString())) {
+            return back()->with('error', $error)->withInput();
+        }
+
+        $before = $this->roomSnapshot($room);
         $data = $this->prepareUpdateData($request, $room);
         $room->update($data);
         $this->storeGalleryPhotos($request, $room);
+        $this->recordRoomUpdated($room, $before);
 
         return redirect()->route('admin.rooms.index')
             ->with('success', 'Kamar berhasil diperbarui.');
@@ -169,9 +179,15 @@ class RoomController extends Controller
 
     public function update(UpdateRoomRequest $request, Property $property, Room $room): RedirectResponse
     {
+        if ($error = $this->roomStatusChangeError($room, $request->string('status')->toString())) {
+            return back()->with('error', $error)->withInput();
+        }
+
+        $before = $this->roomSnapshot($room);
         $data = $this->prepareUpdateData($request, $room);
         $room->update($data);
         $this->storeGalleryPhotos($request, $room);
+        $this->recordRoomUpdated($room, $before);
 
         return redirect()->route('admin.properties.rooms.index', $property)
             ->with('success', 'Kamar berhasil diperbarui.');
@@ -229,15 +245,48 @@ class RoomController extends Controller
             'status' => ['required', Rule::in(Room::STATUSES)],
         ]);
 
-        if ($room->status === Room::STATUS_OCCUPIED
-            && $data['status'] !== Room::STATUS_OCCUPIED
-            && $room->contracts()->where('status', Contract::STATUS_ACTIVE)->exists()) {
-            return back()->with('error', 'Kamar masih memiliki kontrak aktif. Akhiri kontrak terlebih dahulu.');
+        if ($error = $this->roomStatusChangeError($room, $data['status'])) {
+            return back()->with('error', $error);
         }
 
+        $oldStatus = $room->status;
         $room->update(['status' => $data['status']]);
+        $room->loadMissing('property');
+
+        if ($oldStatus !== $room->status) {
+            AuditLogger::record(
+                AuditLog::EVENT_ROOM_STATUS_CHANGED,
+                $room,
+                "Status kamar {$room->room_number} ({$room->property?->name}) diubah dari {$oldStatus} menjadi {$room->status}.",
+                ['status' => $oldStatus],
+                ['status' => $room->status],
+            );
+        }
 
         return back()->with('success', 'Status kamar berhasil diubah.');
+    }
+
+    /**
+     * Prevent manual status changes from bypassing an open booking or an
+     * active contract that still holds the room.
+     */
+    private function roomStatusChangeError(Room $room, string $status): ?string
+    {
+        if ($status === $room->status) {
+            return null;
+        }
+
+        if ($status !== Room::STATUS_BOOKED && $room->hasOpenBookings()) {
+            return 'Kamar masih memiliki booking yang belum selesai. Batalkan booking terlebih dahulu sebelum mengubah status kamar.';
+        }
+
+        if ($room->status === Room::STATUS_OCCUPIED
+            && $status !== Room::STATUS_OCCUPIED
+            && $room->contracts()->where('status', Contract::STATUS_ACTIVE)->exists()) {
+            return 'Kamar masih memiliki kontrak aktif. Akhiri kontrak terlebih dahulu.';
+        }
+
+        return null;
     }
 
     public function destroyGlobal(Room $room): RedirectResponse
@@ -246,10 +295,7 @@ class RoomController extends Controller
             return back()->with('error', 'Kamar tidak dapat dihapus karena memiliki riwayat kontrak.');
         }
 
-        if ($room->photo_path) {
-            Storage::disk('public')->delete($room->photo_path);
-        }
-        $room->delete();
+        $this->recordRoomDeleted($room);
 
         return redirect()->route('admin.rooms.index')
             ->with('success', 'Kamar berhasil dihapus.');
@@ -261,12 +307,72 @@ class RoomController extends Controller
             return back()->with('error', 'Kamar tidak dapat dihapus karena memiliki riwayat kontrak.');
         }
 
-        if ($room->photo_path) {
-            Storage::disk('public')->delete($room->photo_path);
-        }
-        $room->delete();
+        $this->recordRoomDeleted($room);
 
         return redirect()->route('admin.properties.rooms.index', $property)
             ->with('success', 'Kamar berhasil dihapus.');
+    }
+
+    private function recordRoomCreated(Room $room, Property $property): void
+    {
+        AuditLogger::record(
+            AuditLog::EVENT_ROOM_CREATED,
+            $room,
+            "Kamar {$room->room_number} ({$property->name}) ditambahkan.",
+            [],
+            $this->roomSnapshot($room),
+        );
+    }
+
+    private function recordRoomUpdated(Room $room, array $before): void
+    {
+        $changes = AuditLogger::diff($before, $this->roomSnapshot($room->fresh()));
+
+        if ($changes['new'] === []) {
+            return;
+        }
+
+        $room->loadMissing('property');
+
+        AuditLogger::record(
+            AuditLog::EVENT_ROOM_UPDATED,
+            $room,
+            "Kamar {$room->room_number} ({$room->property?->name}) diperbarui.",
+            $changes['old'],
+            $changes['new'],
+        );
+    }
+
+    private function recordRoomDeleted(Room $room): void
+    {
+        $room->loadMissing('property');
+        $snapshot = $this->roomSnapshot($room);
+        $number = $room->room_number;
+        $propertyName = $room->property?->name;
+
+        $room->delete();
+
+        AuditLogger::record(
+            AuditLog::EVENT_ROOM_DELETED,
+            $room,
+            "Kamar {$number} ({$propertyName}) dihapus.",
+            $snapshot,
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function roomSnapshot(Room $room): array
+    {
+        return AuditLogger::snapshot($room, [
+            'property_id',
+            'room_number',
+            'type',
+            'price_monthly',
+            'facilities',
+            'status',
+            'photo_path',
+        ]);
     }
 }

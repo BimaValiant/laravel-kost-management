@@ -8,7 +8,9 @@ use App\Models\Invoice;
 use App\Models\Room;
 use App\Models\User;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class InvoiceGenerateCommandTest extends TestCase
@@ -58,6 +60,88 @@ class InvoiceGenerateCommandTest extends TestCase
         $this->artisan('invoices:generate', ['--month' => $targetMonth])
             ->expectsOutputToContain("0 tagihan baru dibuat, {$activeCount} tagihan dilewati")
             ->assertSuccessful();
+    }
+
+    public function test_database_rejects_duplicate_invoice_for_same_contract_and_billing_month(): void
+    {
+        $tenant = User::factory()->create(['role' => User::ROLE_TENANT]);
+        $room = Room::where('status', Room::STATUS_AVAILABLE)->firstOrFail();
+
+        $contract = Contract::create([
+            'user_id' => $tenant->id,
+            'room_id' => $room->id,
+            'start_date' => now()->subMonth()->toDateString(),
+            'end_date' => now()->addYear()->toDateString(),
+            'due_day' => 5,
+            'emergency_contact' => '08123456789',
+            'status' => Contract::STATUS_ACTIVE,
+        ]);
+
+        $attributes = [
+            'contract_id' => $contract->id,
+            'billing_month' => now()->startOfMonth()->toDateString(),
+            'base_amount' => $contract->rent_amount,
+            'additional_fee' => 0,
+            'total_amount' => $contract->rent_amount,
+            'due_date' => now()->day(5)->toDateString(),
+            'status' => Invoice::STATUS_UNPAID,
+        ];
+
+        Invoice::create($attributes + ['invoice_number' => Invoice::generateInvoiceNumber()]);
+
+        $this->expectException(UniqueConstraintViolationException::class);
+
+        Invoice::create($attributes + ['invoice_number' => Invoice::generateInvoiceNumber()]);
+    }
+
+    public function test_generator_skips_invoice_created_by_another_process_during_generation(): void
+    {
+        $tenant = User::factory()->create(['role' => User::ROLE_TENANT]);
+        $room = Room::where('status', Room::STATUS_AVAILABLE)->firstOrFail();
+
+        $contract = Contract::create([
+            'user_id' => $tenant->id,
+            'room_id' => $room->id,
+            'start_date' => now()->subMonth()->toDateString(),
+            'end_date' => now()->addYear()->toDateString(),
+            'due_day' => 5,
+            'emergency_contact' => '08123456789',
+            'status' => Contract::STATUS_ACTIVE,
+        ]);
+
+        $billingMonth = now()->startOfMonth();
+
+        // Simulate another process (web request or cron) inserting the invoice
+        // after the generator's existence check but before its own insert.
+        Invoice::creating(function (Invoice $invoice) use ($contract, $billingMonth) {
+            static $inserted = false;
+
+            if ($inserted) {
+                return;
+            }
+
+            $inserted = true;
+
+            DB::table('invoices')->insert([
+                'contract_id' => $contract->id,
+                'invoice_number' => 'INV-RACE-WINNER',
+                'billing_month' => $billingMonth->toDateTimeString(),
+                'base_amount' => $contract->rent_amount,
+                'additional_fee' => 0,
+                'total_amount' => $contract->rent_amount,
+                'due_date' => $billingMonth->copy()->day(5)->toDateString(),
+                'status' => Invoice::STATUS_UNPAID,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        });
+
+        $this->artisan('invoices:generate', ['--month' => $billingMonth->format('Y-m')])
+            ->expectsOutputToContain('0 tagihan baru dibuat, 1 tagihan dilewati')
+            ->assertSuccessful();
+
+        $this->assertDatabaseCount('invoices', 1);
+        $this->assertDatabaseHas('invoices', ['invoice_number' => 'INV-RACE-WINNER']);
     }
 
     public function test_invoice_uses_rent_locked_in_contract_instead_of_current_room_price(): void

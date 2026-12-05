@@ -38,6 +38,53 @@ class AuditLogger
     }
 
     /**
+     * Build a normalized audit snapshot from the given model attributes.
+     *
+     * @param  array<int, string>  $attributes
+     * @return array<string, mixed>
+     */
+    public static function snapshot(Model $model, array $attributes): array
+    {
+        $snapshot = [];
+
+        foreach ($attributes as $attribute) {
+            $value = $model->getAttribute($attribute);
+
+            if ($value instanceof \DateTimeInterface) {
+                $value = $value->format('Y-m-d H:i:s');
+            }
+
+            $snapshot[$attribute] = $value;
+        }
+
+        return $snapshot;
+    }
+
+    /**
+     * Compare two snapshots and return only the values that changed.
+     *
+     * @param  array<string, mixed>  $before
+     * @param  array<string, mixed>  $after
+     * @return array{old: array<string, mixed>, new: array<string, mixed>}
+     */
+    public static function diff(array $before, array $after): array
+    {
+        $old = [];
+        $new = [];
+
+        foreach ($after as $key => $value) {
+            $previous = $before[$key] ?? null;
+
+            if ($previous != $value) {
+                $old[$key] = $previous;
+                $new[$key] = $value;
+            }
+        }
+
+        return ['old' => $old, 'new' => $new];
+    }
+
+    /**
      * @param  array<string, mixed>  $values
      * @return array<string, mixed>|null
      */
@@ -51,6 +98,10 @@ class AuditLogger
             ->map(function (mixed $value) {
                 if ($value instanceof \DateTimeInterface) {
                     return $value->format('Y-m-d H:i:s');
+                }
+
+                if (is_array($value)) {
+                    return $value;
                 }
 
                 return is_scalar($value) || $value === null ? $value : (string) $value;
