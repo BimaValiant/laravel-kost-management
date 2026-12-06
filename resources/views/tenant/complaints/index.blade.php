@@ -51,6 +51,11 @@
                                     <p class="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-700">{{ $complaint->admin_reply }}</p>
                                 </div>
                             @endif
+
+                            @include('complaints._thread', [
+                                'complaint' => $complaint,
+                                'action' => route('tenant.complaints.comments.store', $complaint),
+                            ])
                         </div>
                     </article>
                 @endforeach

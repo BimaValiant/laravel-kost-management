@@ -29,6 +29,14 @@ class AuditLog extends Model
 
     public const EVENT_INVOICE_UPDATED = 'invoice.updated';
 
+    public const EVENT_INVOICE_CANCELLED = 'invoice.cancelled';
+
+    public const EVENT_INVOICE_VOIDED = 'invoice.voided';
+
+    public const EVENT_INVOICE_PAYMENT_RECORDED = 'invoice.payment_recorded';
+
+    public const EVENT_INVOICE_EMAIL_SENT = 'invoice.email_sent';
+
     public const EVENT_INVOICE_GENERATED = 'invoice.generated';
 
     public const EVENT_CONTRACT_CREATED = 'contract.created';
@@ -42,6 +50,8 @@ class AuditLog extends Model
     public const EVENT_BOOKING_CREATED = 'booking.created';
 
     public const EVENT_BOOKING_APPROVED = 'booking.approved';
+
+    public const EVENT_BOOKING_CONVERTED = 'booking.converted';
 
     public const EVENT_BOOKING_REJECTED = 'booking.rejected';
 
@@ -69,6 +79,10 @@ class AuditLog extends Model
 
     public const EVENT_TENANT_DELETED = 'tenant.deleted';
 
+    public const EVENT_TENANT_REQUEST_CREATED = 'tenant_request.created';
+
+    public const EVENT_TENANT_REQUEST_UPDATED = 'tenant_request.updated';
+
     public const EVENT_EXPENSE_CREATED = 'expense.created';
 
     public const EVENT_EXPENSE_UPDATED = 'expense.updated';
@@ -86,6 +100,10 @@ class AuditLog extends Model
         self::EVENT_INVOICE_REFUNDED => 'Pembayaran direfund',
         self::EVENT_INVOICE_CHARGEBACK => 'Pembayaran dibatalkan (chargeback)',
         self::EVENT_INVOICE_UPDATED => 'Tagihan diperbarui',
+        self::EVENT_INVOICE_CANCELLED => 'Tagihan dibatalkan',
+        self::EVENT_INVOICE_VOIDED => 'Tagihan di-void',
+        self::EVENT_INVOICE_PAYMENT_RECORDED => 'Pembayaran dicatat',
+        self::EVENT_INVOICE_EMAIL_SENT => 'Tagihan dikirim via email',
         self::EVENT_INVOICE_GENERATED => 'Tagihan dibuat',
         self::EVENT_CONTRACT_CREATED => 'Kontrak dibuat',
         self::EVENT_CONTRACT_UPDATED => 'Kontrak diperbarui',
@@ -93,6 +111,7 @@ class AuditLog extends Model
         self::EVENT_CONTRACT_ENDED => 'Kontrak diakhiri',
         self::EVENT_BOOKING_CREATED => 'Booking dibuat',
         self::EVENT_BOOKING_APPROVED => 'Booking disetujui',
+        self::EVENT_BOOKING_CONVERTED => 'Booking menjadi kontrak',
         self::EVENT_BOOKING_REJECTED => 'Booking ditolak',
         self::EVENT_BOOKING_CANCELLED => 'Booking dibatalkan',
         self::EVENT_BOOKING_EXPIRED => 'Booking kedaluwarsa',
@@ -106,6 +125,8 @@ class AuditLog extends Model
         self::EVENT_TENANT_CREATED => 'Penghuni ditambahkan',
         self::EVENT_TENANT_UPDATED => 'Penghuni diperbarui',
         self::EVENT_TENANT_DELETED => 'Penghuni dihapus',
+        self::EVENT_TENANT_REQUEST_CREATED => 'Permintaan penghuni dibuat',
+        self::EVENT_TENANT_REQUEST_UPDATED => 'Permintaan penghuni diproses',
         self::EVENT_EXPENSE_CREATED => 'Pengeluaran dicatat',
         self::EVENT_EXPENSE_UPDATED => 'Pengeluaran diperbarui',
         self::EVENT_EXPENSE_DELETED => 'Pengeluaran dihapus',
@@ -118,6 +139,7 @@ class AuditLog extends Model
         'property' => 'Properti',
         'room' => 'Kamar',
         'tenant' => 'Penghuni',
+        'tenant_request' => 'Permintaan penghuni',
         'expense' => 'Pengeluaran',
     ];
 
@@ -160,7 +182,7 @@ class AuditLog extends Model
             str_contains($this->event, 'failed'), str_contains($this->event, 'ignored'),
             str_contains($this->event, 'refunded'), str_contains($this->event, 'chargeback') => 'alert',
             str_contains($this->event, 'paid'), str_contains($this->event, 'created'),
-            str_contains($this->event, 'approved') => 'live',
+            str_contains($this->event, 'approved'), str_contains($this->event, 'converted') => 'live',
             str_contains($this->event, 'pending') => 'warn',
             str_contains($this->event, 'cancelled'), str_contains($this->event, 'expired'),
             str_contains($this->event, 'status_changed') => 'warn',

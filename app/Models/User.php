@@ -102,6 +102,16 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(Complaint::class);
     }
 
+    public function tenantRequests(): HasMany
+    {
+        return $this->hasMany(TenantRequest::class)->latest();
+    }
+
+    public function complaintComments(): HasMany
+    {
+        return $this->hasMany(ComplaintComment::class);
+    }
+
     public function hasRole(string $role): bool
     {
         return $this->role === $role;

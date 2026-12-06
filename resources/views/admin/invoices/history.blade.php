@@ -10,9 +10,12 @@
             <a href="{{ route('admin.invoices.index', ['month' => $invoice->billing_month->format('Y-m')]) }}" class="group inline-flex items-center gap-2 border-b border-line pb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500 transition-colors hover:border-ink hover:text-ink">
                 <x-ui.icon name="arrow-left" class="h-3.5 w-3.5" /> Kembali ke tagihan
             </a>
-            @if (! $invoice->isPaid())
-                <a href="{{ route('admin.invoices.edit', $invoice) }}" class="link text-xs font-semibold">Edit biaya tagihan &rarr;</a>
-            @endif
+            <div class="flex flex-wrap items-center gap-3">
+                <a href="{{ route('admin.invoices.pdf', $invoice) }}" target="_blank" class="link text-xs font-semibold">Unduh PDF &rarr;</a>
+                @if ($invoice->isPayable())
+                    <a href="{{ route('admin.invoices.edit', $invoice) }}" class="link text-xs font-semibold">Kelola tagihan &rarr;</a>
+                @endif
+            </div>
         </div>
 
         <x-ui.panel title="{{ $invoice->invoice_number }}" eyebrow="01 / Rincian tagihan">
@@ -37,22 +40,53 @@
                 <div>
                     <p class="eyebrow">Total tagihan</p>
                     <p class="display mt-2 text-2xl tabular-nums">{{ rupiah($invoice->total_amount) }}</p>
+                    <p class="mt-1 text-[11px] text-muted">Dibayar {{ rupiah($invoice->amount_paid) }} &middot; sisa {{ rupiah($invoice->remainingAmount()) }}</p>
                 </div>
                 <div>
                     <p class="eyebrow">Status</p>
                     <div class="mt-2">
-                        <x-ui.badge :tone="$invoice->status === \App\Models\Invoice::STATUS_PAID ? 'live' : ($invoice->status === \App\Models\Invoice::STATUS_OVERDUE ? 'alert' : 'warn')">
-                            {{ Str::headline($invoice->status) }}
-                        </x-ui.badge>
+                        <x-ui.badge :tone="$invoice->statusTone()">{{ $invoice->statusLabel() }}</x-ui.badge>
                         @if ($invoice->paid_at)
                             <span class="ml-2 text-[11px] text-muted">Lunas {{ $invoice->paid_at->format('d M Y H:i') }}</span>
+                        @endif
+                        @if ($invoice->is_prorated)
+                            <span class="ml-2 text-[11px] text-muted">Prorata {{ $invoice->proration_days }} hari</span>
                         @endif
                     </div>
                 </div>
             </div>
         </x-ui.panel>
 
-        <x-ui.panel title="Riwayat pembayaran & aktivitas" eyebrow="02 / Audit" flush>
+        @if ($invoice->payments->isNotEmpty())
+            <x-ui.panel title="Ledger pembayaran" eyebrow="02 / Pembayaran" flush>
+                <div class="overflow-x-auto">
+                    <table class="table-ui">
+                        <thead>
+                            <tr>
+                                <th class="th-ui">Tanggal</th>
+                                <th class="th-ui">Jenis</th>
+                                <th class="th-ui">Metode</th>
+                                <th class="th-ui">ID transaksi</th>
+                                <th class="th-ui text-right">Nominal</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($invoice->payments as $payment)
+                                <tr class="row-hover">
+                                    <td class="td-ui whitespace-nowrap text-xs tabular-nums">{{ ($payment->paid_at ?? $payment->created_at)->format('d M Y H:i') }}</td>
+                                    <td class="td-ui"><x-ui.badge :tone="$payment->isRefund() ? 'alert' : 'live'">{{ $payment->isRefund() ? 'Refund' : 'Pembayaran' }}</x-ui.badge></td>
+                                    <td class="td-ui text-xs">{{ $payment->payment_type ?: '—' }}</td>
+                                    <td class="td-ui break-all text-[11px] text-muted">{{ $payment->transaction_id ?: '—' }}</td>
+                                    <td class="td-ui text-right text-xs font-semibold tabular-nums">{{ rupiah($payment->amount) }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </x-ui.panel>
+        @endif
+
+        <x-ui.panel title="Riwayat pembayaran & aktivitas" eyebrow="03 / Audit" flush>
             @if ($logs->isEmpty())
                 <x-ui.empty message="Belum ada aktivitas tercatat untuk tagihan ini." />
             @else

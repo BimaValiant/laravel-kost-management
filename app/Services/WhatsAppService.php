@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Jobs\SendWhatsAppMessage;
+use App\Models\Booking;
 use App\Models\Contract;
 use App\Models\Invoice;
 use App\Models\User;
@@ -90,7 +91,7 @@ class WhatsAppService
                 'Halo %s, pengingat tagihan %s sebesar %s akan jatuh tempo pada %s. Segera bayar melalui portal penghuni agar tidak dikenakan denda.',
                 $tenant->name,
                 $invoice->invoice_number,
-                rupiah($invoice->total_amount),
+                rupiah($invoice->isPartial() ? $invoice->remainingAmount() : $invoice->total_amount),
                 $invoice->due_date->format('d M Y'),
             ),
         );
@@ -170,7 +171,7 @@ class WhatsAppService
                 'Halo %s, tagihan %s sebesar %s telah melewati jatuh tempo %s. Mohon segera lakukan pembayaran melalui portal penghuni.',
                 $tenant->name,
                 $invoice->invoice_number,
-                rupiah($invoice->total_amount),
+                rupiah($invoice->isPartial() ? $invoice->remainingAmount() : $invoice->total_amount),
                 $invoice->due_date->format('d M Y'),
             ),
         );
@@ -204,6 +205,67 @@ class WhatsAppService
                 $contract->end_date->translatedFormat('d M Y'),
             ),
         );
+    }
+
+    public function notifyBookingStatus(Booking $booking, string $event): bool
+    {
+        $booking->loadMissing('room.property');
+
+        $target = trim((string) $booking->phone);
+
+        if ($target === '') {
+            Log::info('WhatsApp notification skipped (no phone number).', [
+                'booking_id' => $booking->id,
+            ]);
+
+            return false;
+        }
+
+        $statusUrl = route('bookings.status', ['reference' => $booking->reference]);
+        $expiresAt = $booking->expires_at?->translatedFormat('d M Y H:i');
+
+        $intro = match ($event) {
+            'approved' => sprintf(
+                'Halo %s, pengajuan booking kamar %s (%s) dengan kode %s sudah DISETUJUI. Silakan selesaikan kontrak sebelum %s.',
+                $booking->name,
+                $booking->room->room_number,
+                $booking->room->property->name,
+                $booking->reference,
+                $expiresAt ?? 'batas waktu yang ditentukan',
+            ),
+            'rejected' => sprintf(
+                'Halo %s, mohon maaf pengajuan booking kamar %s (%s) dengan kode %s belum dapat disetujui.%s',
+                $booking->name,
+                $booking->room->room_number,
+                $booking->room->property->name,
+                $booking->reference,
+                $booking->admin_note ? ' Catatan admin: '.$booking->admin_note : '',
+            ),
+            'cancelled' => sprintf(
+                'Halo %s, booking kamar %s (%s) dengan kode %s telah dibatalkan.',
+                $booking->name,
+                $booking->room->room_number,
+                $booking->room->property->name,
+                $booking->reference,
+            ),
+            'expired' => sprintf(
+                'Halo %s, booking kamar %s (%s) dengan kode %s dibatalkan otomatis karena melewati batas waktu konfirmasi.',
+                $booking->name,
+                $booking->room->room_number,
+                $booking->room->property->name,
+                $booking->reference,
+            ),
+            default => sprintf(
+                'Halo %s, pengajuan booking kamar %s (%s) dengan kode %s sudah kami terima. Admin akan mengonfirmasi sebelum %s.',
+                $booking->name,
+                $booking->room->room_number,
+                $booking->room->property->name,
+                $booking->reference,
+                $expiresAt ?? 'batas waktu yang ditentukan',
+            ),
+        };
+
+        return $this->queue($target, $intro.' Cek status: '.$statusUrl);
     }
 
     private function notify(Invoice $invoice, string $message): bool

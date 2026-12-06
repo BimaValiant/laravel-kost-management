@@ -53,8 +53,16 @@
                         </select>
                     </x-ui.field>
 
-                    <x-ui.field label="Harga sewa per bulan (Rp)" for="rent_amount" hint="Tagihan baru memakai harga ini. Tagihan yang sudah terbit tidak berubah.">
-                        <input type="number" id="rent_amount" name="rent_amount" min="0" step="1000" value="{{ old('rent_amount', (float) $contract->rent_amount) }}" required class="field tabular-nums">
+                    <x-ui.field label="Harga sewa per bulan (Rp)" for="monthly_rent" hint="Harga terkunci di kontrak. Tagihan baru memakai harga ini; tagihan yang sudah terbit tidak berubah.">
+                        <input type="number" id="monthly_rent" name="monthly_rent" min="0" step="1000" value="{{ old('monthly_rent', (float) $contract->rent()) }}" required class="field tabular-nums">
+                    </x-ui.field>
+
+                    <x-ui.field label="Alasan perubahan harga (opsional)" for="price_change_reason" hint="Dicatat pada riwayat perubahan harga.">
+                        <input type="text" id="price_change_reason" name="price_change_reason" value="{{ old('price_change_reason') }}" placeholder="Contoh: penyesuaian harga tahunan" class="field">
+                    </x-ui.field>
+
+                    <x-ui.field label="Tanggal efektif harga baru (opsional)" for="effective_date">
+                        <input type="date" id="effective_date" name="effective_date" value="{{ old('effective_date') }}" class="field">
                     </x-ui.field>
 
                     <x-ui.field label="Tanggal mulai sewa" for="start_date">
@@ -78,5 +86,38 @@
                 <a href="{{ route('admin.contracts.index') }}" class="link text-xs">Batal</a>
             </div>
         </form>
+
+        <x-ui.panel title="Riwayat perubahan harga" eyebrow="02 / Histori" flush>
+            @if ($contract->priceHistories->isEmpty())
+                <x-ui.empty message="Belum ada perubahan harga sewa untuk kontrak ini." />
+            @else
+                <div class="overflow-x-auto">
+                    <table class="table-ui">
+                        <thead>
+                            <tr>
+                                <th class="th-ui">Tanggal</th>
+                                <th class="th-ui text-right">Harga lama</th>
+                                <th class="th-ui text-right">Harga baru</th>
+                                <th class="th-ui">Alasan</th>
+                                <th class="th-ui">Diubah oleh</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($contract->priceHistories as $history)
+                                <tr class="row-hover">
+                                    <td class="td-ui whitespace-nowrap text-xs tabular-nums">
+                                        {{ $history->effective_date?->format('d M Y') ?? $history->created_at->format('d M Y') }}
+                                    </td>
+                                    <td class="td-ui text-right text-xs tabular-nums">{{ rupiah($history->old_rent) }}</td>
+                                    <td class="td-ui text-right text-xs font-semibold tabular-nums">{{ rupiah($history->new_rent) }}</td>
+                                    <td class="td-ui text-xs text-muted">{{ $history->reason ?: '—' }}</td>
+                                    <td class="td-ui text-xs text-muted">{{ $history->changedBy?->name ?? 'Sistem' }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+        </x-ui.panel>
     </div>
 </x-app-layout>

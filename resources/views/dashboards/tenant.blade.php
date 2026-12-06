@@ -12,6 +12,10 @@
                     <x-ui.icon name="receipt" class="h-4 w-4 text-slate-500" />
                     Semua Tagihan
                 </x-ui.button>
+                <x-ui.button variant="quiet" size="sm" :href="route('tenant.contracts.index')">
+                    <x-ui.icon name="file" class="h-4 w-4 text-slate-500" />
+                    Kontrak &amp; Sewa
+                </x-ui.button>
                 <x-ui.button size="sm" :href="route('tenant.complaints.create')">
                     <x-ui.icon name="plus" class="h-4 w-4" />
                     Lapor Kerusakan
@@ -183,17 +187,17 @@
 
                                 <div class="flex items-center gap-3">
                                     <div class="text-right">
-                                        <p class="text-sm font-bold text-slate-900 tabular-nums">{{ rupiah($invoice->total_amount) }}</p>
-                                        <span class="mt-1 inline-block text-xs font-semibold {{ $invoice->isPaid() ? 'text-accent' : 'text-red-600' }}">
-                                            {{ $invoice->isPaid() ? 'Lunas' : Str::headline($invoice->status) }}
+                                        <p class="text-sm font-bold text-slate-900 tabular-nums">{{ rupiah($invoice->isPartial() ? $invoice->remainingAmount() : $invoice->total_amount) }}</p>
+                                        <span class="mt-1 inline-block text-xs font-semibold {{ $invoice->isPaid() ? 'text-accent' : ($invoice->isClosed() ? 'text-slate-500' : 'text-red-600') }}">
+                                            {{ $invoice->isPartial() ? 'Sisa / '.$invoice->statusLabel() : $invoice->statusLabel() }}
                                         </span>
                                     </div>
-                                    @unless ($invoice->isPaid())
+                                    @if ($invoice->isPayable())
                                         <form method="POST" action="{{ route('tenant.invoices.pay', $invoice) }}">
                                             @csrf
-                                            <x-ui.button type="submit" size="sm">Bayar Sekarang</x-ui.button>
+                                            <x-ui.button type="submit" size="sm">{{ $invoice->isPartial() ? 'Bayar Sisa' : 'Bayar Sekarang' }}</x-ui.button>
                                         </form>
-                                    @endunless
+                                    @endif
                                 </div>
                             </div>
                         @endforeach

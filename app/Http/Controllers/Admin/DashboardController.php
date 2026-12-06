@@ -34,7 +34,7 @@ class DashboardController extends Controller
             ->where(function ($query) use ($now) {
                 $query->where('status', Invoice::STATUS_OVERDUE)
                     ->orWhere(function ($query) use ($now) {
-                        $query->where('status', Invoice::STATUS_UNPAID)
+                        $query->whereIn('status', [Invoice::STATUS_UNPAID, Invoice::STATUS_PARTIAL])
                             ->whereDate('due_date', '<', $now->toDateString());
                     });
             })

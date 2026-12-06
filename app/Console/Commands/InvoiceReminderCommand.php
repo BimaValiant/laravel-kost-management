@@ -21,7 +21,7 @@ class InvoiceReminderCommand extends Command
         $targetDate = now()->startOfDay()->addDays($days);
 
         $query = Invoice::query()
-            ->whereIn('status', [Invoice::STATUS_UNPAID, Invoice::STATUS_OVERDUE])
+            ->whereIn('status', [Invoice::STATUS_UNPAID, Invoice::STATUS_OVERDUE, Invoice::STATUS_PARTIAL])
             ->whereDate('due_date', $targetDate->toDateString())
             ->with('contract.user');
 

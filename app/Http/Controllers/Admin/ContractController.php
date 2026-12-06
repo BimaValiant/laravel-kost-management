@@ -12,6 +12,7 @@ use App\Models\Property;
 use App\Models\Room;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\BookingService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -84,19 +85,39 @@ class ContractController extends Controller
         ]);
     }
 
-    public function store(StoreContractRequest $request): RedirectResponse
+    public function store(StoreContractRequest $request, BookingService $bookings): RedirectResponse
     {
         $data = $request->validated();
 
         $createdTenant = null;
+        $convertedBooking = null;
 
-        $contract = DB::transaction(function () use ($data, $request, &$createdTenant) {
-            $booking = ! empty($data['booking_id'])
-                ? Booking::whereKey($data['booking_id'])
-                    ->where('status', Booking::STATUS_APPROVED)
+        $contract = DB::transaction(function () use ($data, $request, $bookings, &$createdTenant, &$convertedBooking) {
+            $booking = null;
+
+            if (! empty($data['booking_id'])) {
+                $booking = Booking::whereKey($data['booking_id'])
                     ->lockForUpdate()
-                    ->first()
-                : null;
+                    ->first();
+
+                if (! $booking || ! $booking->isApproved()) {
+                    throw ValidationException::withMessages([
+                        'booking_id' => 'Booking ini tidak ditemukan atau sudah tidak berstatus disetujui.',
+                    ]);
+                }
+
+                if ($booking->room_id !== (int) $data['room_id']) {
+                    throw ValidationException::withMessages([
+                        'room_id' => 'Kamar pada booking tidak sesuai dengan kamar yang dipilih.',
+                    ]);
+                }
+
+                if (Contract::where('booking_id', $booking->id)->exists()) {
+                    throw ValidationException::withMessages([
+                        'booking_id' => 'Booking ini sudah pernah dikonversi menjadi kontrak.',
+                    ]);
+                }
+            }
 
             $allowedStatuses = [Room::STATUS_AVAILABLE];
             if ($booking && $booking->room_id === (int) $data['room_id']) {
@@ -155,7 +176,9 @@ class ContractController extends Controller
             $contract = Contract::create([
                 'user_id' => $user->id,
                 'room_id' => $room->id,
+                'booking_id' => $booking?->id,
                 'rent_amount' => $room->price_monthly,
+                'monthly_rent' => $room->price_monthly,
                 'start_date' => $data['start_date'],
                 'end_date' => $data['end_date'],
                 'due_day' => $data['due_day'],
@@ -166,6 +189,24 @@ class ContractController extends Controller
 
             if ($data['status'] === Contract::STATUS_ACTIVE) {
                 $room->update(['status' => Room::STATUS_OCCUPIED]);
+            }
+
+            if ($booking) {
+                // A converted booking is final: it can never be approved or
+                // turned into another contract again.
+                $booking->update([
+                    'status' => Booking::STATUS_CONVERTED,
+                    'expires_at' => null,
+                    'reviewed_at' => $booking->reviewed_at ?? now(),
+                ]);
+
+                $convertedBooking = $booking->fresh(['room.property']);
+            }
+
+            if ($data['status'] !== Contract::STATUS_ACTIVE) {
+                // An ended contract created from a booking should not keep the
+                // room locked as booked.
+                $bookings->releaseRoom($room->id);
             }
 
             return $contract;
@@ -191,12 +232,39 @@ class ContractController extends Controller
             $this->contractSnapshot($contract),
         );
 
+        if ($convertedBooking) {
+            AuditLogger::record(
+                AuditLog::EVENT_BOOKING_CONVERTED,
+                $convertedBooking,
+                sprintf(
+                    'Booking #%d (%s) dikonversi menjadi kontrak #%d untuk kamar %s.',
+                    $convertedBooking->id,
+                    $convertedBooking->name,
+                    $contract->id,
+                    $convertedBooking->room->room_number,
+                ),
+                ['status' => Booking::STATUS_APPROVED],
+                [
+                    'status' => Booking::STATUS_CONVERTED,
+                    'contract_id' => $contract->id,
+                    'booking_id' => $convertedBooking->id,
+                ],
+            );
+        }
+
         return redirect()->route('admin.contracts.index')
-            ->with('success', 'Penghuni dan kontrak berhasil didaftarkan. Kamar kini berstatus occupied.');
+            ->with(
+                'success',
+                $data['status'] === Contract::STATUS_ACTIVE
+                    ? 'Penghuni dan kontrak berhasil didaftarkan. Kamar kini berstatus occupied.'
+                    : 'Penghuni dan kontrak berhasil didaftarkan.',
+            );
     }
 
     public function edit(Contract $contract): View
     {
+        $contract->load('priceHistories.changedBy');
+
         return view('admin.contracts.edit', [
             'contract' => $contract,
             'rooms' => Room::with('property')->orderBy('room_number')->get(),
@@ -216,6 +284,13 @@ class ContractController extends Controller
 
             $data['ktp_photo_path'] = $request->file('ktp_photo')->store('ktp', 'local');
         }
+
+        $contract->priceChangeReason = $request->filled('price_change_reason')
+            ? (string) $request->input('price_change_reason')
+            : null;
+        $contract->priceChangeEffectiveDate = $request->filled('effective_date')
+            ? now()->parse((string) $request->input('effective_date'))
+            : null;
 
         $contract->update($data);
         $contract->loadMissing('user');
@@ -321,7 +396,9 @@ class ContractController extends Controller
         return [
             'user_id' => $contract->user_id,
             'room_id' => $contract->room_id,
+            'booking_id' => $contract->booking_id,
             'rent_amount' => $contract->rent_amount,
+            'monthly_rent' => $contract->monthly_rent,
             'start_date' => $contract->start_date?->toDateString(),
             'end_date' => $contract->end_date?->toDateString(),
             'due_day' => $contract->due_day,

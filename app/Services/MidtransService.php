@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Throwable;
 
 class MidtransService
 {
@@ -24,7 +25,14 @@ class MidtransService
         }
 
         $orderId = $invoice->midtrans_order_id ?: $this->generateOrderId($invoice);
-        $grossAmount = (int) round((float) $invoice->total_amount);
+        // Untuk invoice yang sudah dibayar sebagian, Snap hanya menagih sisa
+        // tagihan agar nominal webhook tetap konsisten.
+        $grossAmount = (int) round($invoice->isPartial() ? $invoice->remainingAmount() : (float) $invoice->total_amount);
+
+        if ($grossAmount <= 0) {
+            throw new RuntimeException('Tagihan ini tidak memiliki sisa pembayaran.');
+        }
+
         $contract = $invoice->contract;
         $tenant = $contract->user;
         $room = $contract->room;
@@ -47,7 +55,8 @@ class MidtransService
                 ],
                 'item_details' => [[
                     'id' => 'INV-'.$invoice->id,
-                    'name' => 'Sewa '.$room->room_number.' - '.$invoice->billing_month->translatedFormat('F Y'),
+                    'name' => ($invoice->isPartial() ? 'Sisa sewa ' : 'Sewa ')
+                        .$room->room_number.' - '.$invoice->billing_month->translatedFormat('F Y'),
                     'price' => $grossAmount,
                     'quantity' => 1,
                 ]],
@@ -82,6 +91,65 @@ class MidtransService
             'client_key' => (string) config('midtrans.client_key', ''),
             'snap_js_url' => (string) config('midtrans.snap_js_url'),
         ];
+    }
+
+    /**
+     * Fetch the latest transaction status from Midtrans.
+     *
+     * Used to reconcile invoices when the webhook never arrived (server down,
+     * network issue, or a notification that was silently dropped).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function getTransactionStatus(string $orderId): ?array
+    {
+        $serverKey = (string) config('midtrans.server_key', '');
+
+        if ($serverKey === '' || trim($orderId) === '') {
+            return null;
+        }
+
+        $url = rtrim((string) config('midtrans.api_url'), '/').'/v2/'.rawurlencode($orderId).'/status';
+
+        try {
+            $response = Http::timeout(20)
+                ->withHeaders([
+                    'Accept' => 'application/json',
+                    'Content-Type' => 'application/json',
+                    'Authorization' => 'Basic '.base64_encode($serverKey.':'),
+                ])
+                ->get($url);
+        } catch (Throwable $exception) {
+            Log::warning('Midtrans status request failed.', [
+                'order_id' => $orderId,
+                'message' => $exception->getMessage(),
+            ]);
+
+            return null;
+        }
+
+        if ($response->failed()) {
+            Log::warning('Midtrans status request returned an error.', [
+                'order_id' => $orderId,
+                'status' => $response->status(),
+                'body' => $response->body(),
+            ]);
+
+            return null;
+        }
+
+        $payload = $response->json();
+
+        if (! is_array($payload) || ! isset($payload['transaction_status'])) {
+            Log::warning('Midtrans status response is missing transaction_status.', [
+                'order_id' => $orderId,
+                'body' => $response->body(),
+            ]);
+
+            return null;
+        }
+
+        return $payload;
     }
 
     /**

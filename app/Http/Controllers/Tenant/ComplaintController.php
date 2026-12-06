@@ -8,6 +8,7 @@ use App\Models\Complaint;
 use App\Models\Contract;
 use App\Services\NotificationService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class ComplaintController extends Controller
@@ -16,7 +17,7 @@ class ComplaintController extends Controller
     {
         return view('tenant.complaints.index', [
             'complaints' => auth()->user()->complaints()
-                ->with('room.property')
+                ->with('room.property', 'comments.user')
                 ->latest()
                 ->get(),
         ]);
@@ -56,5 +57,23 @@ class ComplaintController extends Controller
 
         return redirect()->route('tenant.complaints.index')
             ->with('success', 'Laporan kerusakan berhasil dikirim. Status akan diperbarui oleh admin.');
+    }
+
+    public function comment(Request $request, Complaint $complaint, NotificationService $notifications): RedirectResponse
+    {
+        abort_unless($complaint->user_id === auth()->id(), 403);
+
+        $data = $request->validate([
+            'body' => ['required', 'string', 'max:2000'],
+        ]);
+
+        $comment = $complaint->comments()->create([
+            'user_id' => auth()->id(),
+            'body' => trim($data['body']),
+        ]);
+
+        $notifications->complaintCommentAdded($complaint, $comment);
+
+        return back()->with('success', 'Komentar berhasil dikirim.');
     }
 }

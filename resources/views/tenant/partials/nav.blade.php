@@ -1,7 +1,8 @@
 @php
     $links = [
         ['label' => 'Beranda', 'route' => 'tenant.dashboard', 'pattern' => 'tenant.dashboard'],
-        ['label' => 'Tagihan', 'route' => 'tenant.invoices.index', 'pattern' => 'tenant.invoices.*'],
+        ['label' => 'Tagihan', 'route' => 'tenant.invoices.index', 'pattern' => 'tenant.invoices.*|tenant.payments.*'],
+        ['label' => 'Sewa', 'route' => 'tenant.contracts.index', 'pattern' => 'tenant.contracts.*|tenant.requests.*'],
         ['label' => 'Lapor', 'route' => 'tenant.complaints.index', 'pattern' => 'tenant.complaints.*'],
     ];
 @endphp

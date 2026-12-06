@@ -57,6 +57,13 @@ Seeder juga membuat 1 properti ("Kost Melati") dan 5 kamar dengan status `occupi
 
 `/` menampilkan katalog kamar berstatus `available` (nama properti, tipe, harga, dan fasilitas). Tombol **Booking via WhatsApp** mengarah ke `https://wa.me/<nomor>?text=...`; nomor diatur lewat `WHATSAPP_BOOKING_NUMBER` di `.env`.
 
+Form **Ajukan Booking** di katalog membuat pengajuan `pending`, mengunci kamar menjadi `booked`, dan memberi kode booking unik (contoh `BK-AB12CD34EF`). Pengajuan dapat dicek atau dibatalkan calon penghuni melalui `/booking/status` menggunakan kode booking + email. Booking `pending` dan `approved` kedaluwarsa otomatis lewat scheduler:
+
+- `BOOKING_PENDING_TTL_HOURS` (default `48` jam) untuk pengajuan yang belum ditinjau.
+- `BOOKING_MOVE_IN_GRACE_DAYS` (default `3` hari setelah rencana masuk) untuk booking yang sudah disetujui tetapi belum menjadi kontrak.
+
+Saat booking diajukan, disetujui, ditolak, dibatalkan, atau kedaluwarsa, aplikasi mengirim notifikasi in-app ke admin serta email dan WhatsApp konfirmasi ke calon penghuni. Pengiriman email mengikuti konfigurasi `MAIL_*`; WhatsApp menggunakan gateway Fonnte (`FONNTE_TOKEN`, `FONNTE_ENABLED`).
+
 ## Modul Admin
 
 Seluruh halaman admin berada di prefix `/admin` dan dilindungi middleware `auth`, `verified`, dan `role:admin`.
@@ -67,8 +74,9 @@ Seluruh halaman admin berada di prefix `/admin` dan dilindungi middleware `auth`
 | Properti | `/admin/properties` — CRUD properti |
 | Kamar | `/admin/properties/{property}/rooms` — CRUD kamar, harga sewa, fasilitas, dan status (tersedia cepat lewat dropdown) |
 | Penghuni | `/admin/tenants` — daftar penghuni |
-| Kontrak | `/admin/contracts` — daftar, tambah, edit, dan akhiri kontrak |
-| Tagihan | `/admin/invoices` — generate tagihan bulanan, edit biaya tambahan, tandai lunas |
+| Kontrak | `/admin/contracts` — daftar, tambah, edit, akhiri kontrak, ubah harga sewa, dan lihat riwayat perubahan harga |
+| Booking | `/admin/bookings` — tinjau pengajuan, setujui/tolak/batalkan, dan konversi booking menjadi kontrak |
+| Tagihan | `/admin/invoices` — generate tagihan bulanan, catat pembayaran sebagian, batalkan/void, cek pembayaran Midtrans, unduh PDF, dan kirim email |
 | Pengeluaran | `/admin/expenses` — CRUD pengeluaran per properti |
 | Komplain | `/admin/complaints` — lihat laporan penghuni, ubah status (`pending` → `in_progress` → `resolved`), dan beri tanggapan |
 | Laporan | `/admin/reports` — arus kas bulanan + export CSV |
@@ -77,7 +85,12 @@ Catatan perilaku:
 
 - Mendaftarkan penghuni baru otomatis membuat akun `tenant`, menyimpan foto KTP ke `storage/app/public/ktp`, dan mengubah kamar terpilih menjadi `occupied`.
 - "Generate Tagihan Bulan Ini" hanya membuat tagihan untuk kontrak `active` yang periode sewanya (`start_date` s.d. `end_date`) beririsan dengan bulan tagihan. Duplikasi dicegah berdasarkan kombinasi `contract_id` + `billing_month`.
-- Biaya tambahan (listrik, air, sampah, denda) dapat ditambahkan sebelum tagihan dibayar; total dihitung ulang otomatis. Tagihan yang sudah lunas tidak dapat diubah.
+- Tagihan bulan pertama memakai **prorata** bila tanggal mulai sewa bukan tanggal 1. `period_start`, `period_end`, `is_prorated`, dan `proration_days` disimpan pada invoice; kontrak dengan periode tidak valid dilewati.
+- Biaya tambahan (listrik, air, sampah, denda) dapat ditambahkan sebelum tagihan dibayar; total dihitung ulang otomatis. Tagihan yang sudah lunas, dibatalkan, atau void tidak dapat diubah.
+- Pembayaran sebagian dicatat pada tabel `payments` dan `invoices.amount_paid`. Status berubah menjadi `partial` sampai sisa tagihan lunas.
+- Invoice dapat **dibatalkan** atau **di-void** dengan alasan; invoice yang sudah menerima pembayaran harus direfund terlebih dahulu.
+- Invoice dan kwitansi dapat diunduh sebagai PDF tanpa dependency tambahan (`InvoicePdfService`) dan dikirim ke email penghuni (`InvoiceMail`).
+- Harga sewa kontrak disimpan di `monthly_rent` (disinkronkan dengan `rent_amount` untuk kompatibilitas). Setiap perubahan harga dicatat di `contract_price_histories` beserta alasan dan tanggal efektif.
 - Mengakhiri kontrak mengembalikan kamar ke status `available` (jika tidak ada kontrak aktif lain pada kamar tersebut).
 - Export CSV menggunakan UTF-8 BOM agar terbaca benar di Excel.
 
@@ -96,7 +109,7 @@ Halaman di prefix `/tenant` (middleware `role:tenant`):
 | Fitur | Halaman |
 | --- | --- |
 | Dashboard | `/tenant/dashboard` — info kamar yang ditempati, alamat properti, periode sewa, sisa masa sewa (hari), ringkasan tagihan, dan komplain aktif |
-| Tagihan | `/tenant/invoices` — riwayat lengkap tagihan beserta rincian biaya dasar, biaya tambahan, dan status |
+| Tagihan | `/tenant/invoices` — riwayat lengkap tagihan beserta rincian biaya dasar, biaya tambahan, status, sisa pembayaran, kwitansi, dan unduhan PDF |
 | Komplain | `/tenant/complaints` — daftar laporan dengan status terkini + tanggapan admin |
 | Lapor kerusakan | `/tenant/complaints/create` — form judul, deskripsi, dan upload foto (JPG/PNG, maks. 2 MB) |
 
@@ -112,10 +125,23 @@ MIDTRANS_CLIENT_KEY=SB-Mid-client-...
 MIDTRANS_IS_PRODUCTION=false
 ```
 
-- Tombol **Bayar Sekarang** pada invoice `unpaid`/`overdue` memanggil `MidtransService::createSnapTransaction()`, menyimpan `midtrans_order_id` + `midtrans_snap_token`, lalu menampilkan popup Snap (QRIS / Virtual Account) memakai `snap.js` sandbox.
+- Tombol **Bayar Sekarang** pada invoice `unpaid`/`partial`/`overdue` memanggil `MidtransService::createSnapTransaction()`, menyimpan `midtrans_order_id` + `midtrans_snap_token`, lalu menampilkan popup Snap (QRIS / Virtual Account) memakai `snap.js` sandbox. Untuk invoice yang sudah dibayar sebagian, Snap hanya menagih sisa tagihan.
 - Webhook: `POST /midtrans/webhook` (tanpa auth/CSRF). Signature diverifikasi dengan `sha512(order_id + status_code + gross_amount + server_key)`.
-- Status `settlement` atau `capture` (dengan `fraud_status=accept`) membuat invoice menjadi `paid` dan mengisi `paid_at`. Webhook bersifat idempoten: notifikasi duplikat tidak mengirim WA lagi.
-- Set `MIDTRANS_IS_PRODUCTION=true` untuk memakai endpoint `app.midtrans.com`. Setting ini dapat ditimpa via `MIDTRANS_SNAP_URL` dan `MIDTRANS_SNAP_JS_URL`.
+- Status `settlement` atau `capture` (dengan `fraud_status=accept`) mencatat baris `payments`, mengisi `payment_type`, `transaction_id`, `settlement_time`, dan mengubah invoice menjadi `paid`/`partial`. Webhook bersifat idempoten: notifikasi duplikat tidak mengirim WA lagi.
+- Refund/chargeback dicatat sebagai baris `payments` bertipe `refund`; refund penuh mengembalikan tagihan ke `unpaid`/`overdue`, sedangkan refund sebagian menyisakan status `partial`.
+- Tombol **Cek pembayaran** (admin dan penghuni) memeriksa ulang status transaksi Midtrans secara langsung tanpa menunggu webhook.
+- **Rekonsiliasi**: jika webhook gagal/terlewat, status transaksi dicek ulang langsung ke API Midtrans (`GET /v2/{order_id}/status`) lewat perintah:
+
+  ```bash
+  php artisan midtrans:check-status
+  php artisan midtrans:check-status INV-20261201-ABC123
+  php artisan midtrans:check-status --include-paid --days=30
+  php artisan midtrans:check-status --dry-run
+  ```
+
+  Perintah ini memakai aturan transisi status yang sama dengan webhook. Tagihan `unpaid`/`overdue` yang ternyata sudah `settlement` akan otomatis menjadi `paid`; transaksi `expire`/`cancel`/`deny` membersihkan order lama agar bisa dibayar ulang. Opsi `--include-paid` ikut memeriksa refund/chargeback pada tagihan yang sudah lunas.
+- Jadwal otomatis: `midtrans:check-status --days=30` setiap jam dan `midtrans:check-status --include-paid --days=30` setiap hari pukul 00:15.
+- Set `MIDTRANS_IS_PRODUCTION=true` untuk memakai endpoint `app.midtrans.com` / `api.midtrans.com`. Setting ini dapat ditimpa via `MIDTRANS_SNAP_URL`, `MIDTRANS_SNAP_JS_URL`, dan `MIDTRANS_API_URL`.
 
 Untuk sandbox, daftarkan URL webhook di Midtrans Dashboard → Settings → Configuration dengan `https://<domain-anda>/midtrans/webhook`.
 
@@ -158,7 +184,7 @@ Nomor tujuan diambil dari `users.phone` (kolom baru saat mendaftarkan penghuni),
    Akun pengguna mengimplementasikan `MustVerifyEmail` dan seluruh rute terotentikasi memakai middleware `verified`. Di server produksi, ubah `MAIL_MAILER=log` menjadi `smtp` dan isi kredensial SMTP (`MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`).
 
 2. **Scheduler (Cron)**
-   Tambahkan cron job berikut di server agar jadwal otomatis (`contracts:expire` harian pukul 00:01, `invoices:mark-overdue` harian pukul 00:05, `invoices:generate` tanggal 1 pukul 00:10, `invoices:remind` harian pukul 08:00) berjalan:
+   Tambahkan cron job berikut di server agar jadwal otomatis (`contracts:expire` harian pukul 00:01, `invoices:mark-overdue` harian pukul 00:05, `invoices:generate` tanggal 1 pukul 00:10, `invoices:remind` harian pukul 08:00, rekonsiliasi Midtrans tiap jam dan harian pukul 00:15) berjalan:
 
    ```cron
    * * * * * cd /path/to/webkosan && php artisan schedule:run >> /dev/null 2>&1
@@ -181,26 +207,28 @@ Nomor tujuan diambil dari `users.phone` (kolom baru saat mendaftarkan penghuni),
 | --- | --- |
 | Migration | `database/migrations/` |
 | Seeder | `database/seeders/UserSeeder.php`, `PropertySeeder.php` |
-| Model & relasi | `app/Models/` (`User`, `Property`, `Room`, `Contract`, `Invoice`, `Complaint`, `Expense`) |
+| Model & relasi | `app/Models/` (`User`, `Property`, `Room`, `Contract`, `ContractPriceHistory`, `Invoice`, `Payment`, `Complaint`, `Expense`) |
 | Middleware role | `app/Http/Middleware/EnsureUserHasRole.php` |
 | Route | `routes/web.php` |
 | Dashboard & portal | `resources/views/dashboards/`, `resources/views/tenant/` |
 | Katalog publik | `app/Http/Controllers/HomeController.php`, `resources/views/home.blade.php` |
-| Service | `app/Services/InvoiceGenerator.php`, `MidtransService.php`, `WhatsAppService.php` |
+| Service | `app/Services/InvoiceGenerator.php`, `InvoicePdfService.php`, `MidtransService.php`, `MidtransPaymentProcessor.php`, `WhatsAppService.php` |
+| Email tagihan | `app/Mail/InvoiceMail.php`, `resources/views/mail/invoice.blade.php` |
 | Queue job | `app/Jobs/SendWhatsAppMessage.php` |
 | Notifikasi in-app | `app/Notifications/AppNotification.php` |
 | Webhook | `app/Http/Controllers/MidtransWebhookController.php` |
-| Artisan command | `app/Console/Commands/InvoiceReminderCommand.php` |
+| Artisan command | `app/Console/Commands/InvoiceReminderCommand.php`, `CheckMidtransStatusCommand.php` |
 | Konfigurasi gateway | `config/midtrans.php`, `config/whatsapp.php` |
 
 ## Status enum
 
 - `rooms.status`: `available`, `occupied`, `booked`, `maintenance`
 - `contracts.status`: `active`, `ended`
-- `invoices.status`: `unpaid`, `paid`, `overdue`
+- `invoices.status`: `unpaid`, `partial`, `paid`, `overdue`, `cancelled`, `void`
+- `payments.status`: `settlement`, `refund`
 - `complaints.status`: `pending`, `in_progress`, `resolved`
 
-`invoices.billing_month` disimpan sebagai tanggal dengan hari `01` untuk mewakili bulan tagihan.
+`invoices.billing_month` disimpan sebagai tanggal dengan hari `01` untuk mewakili bulan tagihan. Tabel `payments` menyimpan ledger pembayaran/refund; `invoices.amount_paid` adalah hasil netto yang dihitung ulang dari ledger.
 
 ---
 

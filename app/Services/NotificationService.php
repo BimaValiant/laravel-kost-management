@@ -4,14 +4,23 @@ namespace App\Services;
 
 use App\Models\Booking;
 use App\Models\Complaint;
+use App\Models\ComplaintComment;
 use App\Models\Contract;
 use App\Models\Invoice;
+use App\Models\TenantRequest;
 use App\Models\User;
 use App\Notifications\AppNotification;
+use App\Notifications\BookingStatusNotification;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 
 class NotificationService
 {
+    public function __construct(private ?WhatsAppService $whatsapp = null)
+    {
+        $this->whatsapp ??= app(WhatsAppService::class);
+    }
+
     public function invoiceCreated(Invoice $invoice): void
     {
         $invoice->loadMissing('contract.user');
@@ -47,7 +56,7 @@ class NotificationService
             message: sprintf(
                 'Tagihan %s sebesar %s akan jatuh tempo pada %s. Segera lakukan pembayaran.',
                 $invoice->invoice_number,
-                rupiah($invoice->total_amount),
+                rupiah($invoice->isPartial() ? $invoice->remainingAmount() : $invoice->total_amount),
                 $invoice->due_date->format('d M Y'),
             ),
             url: route('tenant.invoices.index'),
@@ -71,7 +80,7 @@ class NotificationService
             message: sprintf(
                 'Tagihan %s sebesar %s telah melewati jatuh tempo %s. Mohon segera diselesaikan.',
                 $invoice->invoice_number,
-                rupiah($invoice->total_amount),
+                rupiah($invoice->isPartial() ? $invoice->remainingAmount() : $invoice->total_amount),
                 $invoice->due_date->format('d M Y'),
             ),
             url: route('tenant.invoices.index'),
@@ -203,6 +212,87 @@ class NotificationService
         ));
     }
 
+    public function complaintCommentAdded(Complaint $complaint, ComplaintComment $comment): void
+    {
+        $complaint->loadMissing('user', 'room');
+        $comment->loadMissing('user');
+
+        $fromAdmin = $comment->user?->isAdmin() ?? false;
+
+        $notification = new AppNotification(
+            title: $fromAdmin ? 'Tanggapan baru pada komplain' : 'Komentar baru pada komplain',
+            message: sprintf(
+                '%s • "%s": %s',
+                $comment->user?->name ?? 'Pengguna',
+                $complaint->title,
+                Str::limit($comment->body, 160),
+            ),
+            url: $fromAdmin
+                ? route('tenant.complaints.index')
+                : route('admin.complaints.edit', $complaint),
+            icon: 'message',
+            tone: $fromAdmin ? 'info' : 'warning',
+            meta: [
+                'kind' => 'complaint.comment',
+                'complaint_id' => $complaint->id,
+                'comment_id' => $comment->id,
+            ],
+        );
+
+        if ($fromAdmin) {
+            $this->send($complaint->user, $notification);
+
+            return;
+        }
+
+        $this->notifyAdmins($notification);
+    }
+
+    public function tenantRequestCreated(TenantRequest $tenantRequest): void
+    {
+        $tenantRequest->loadMissing('user', 'contract.room.property', 'preferredRoom.property');
+
+        $detail = $tenantRequest->isExtension()
+            ? 'perpanjangan '.$tenantRequest->duration_months.' bulan'
+            : 'pindah ke kamar '.($tenantRequest->preferredRoom?->room_number ?? '-');
+
+        $this->notifyAdmins(new AppNotification(
+            title: 'Permintaan penghuni baru',
+            message: sprintf(
+                '%s mengajukan %s untuk kamar %s (%s).',
+                $tenantRequest->user->name,
+                $detail,
+                $tenantRequest->contract?->room?->room_number ?? '-',
+                $tenantRequest->contract?->room?->property?->name ?? '-',
+            ),
+            url: route('admin.requests.index'),
+            icon: 'file',
+            tone: 'info',
+            meta: ['kind' => 'tenant_request.created', 'tenant_request_id' => $tenantRequest->id],
+        ));
+    }
+
+    public function tenantRequestUpdated(TenantRequest $tenantRequest): void
+    {
+        $tenantRequest->loadMissing('user', 'contract.room');
+
+        $approved = $tenantRequest->status === TenantRequest::STATUS_APPROVED;
+
+        $this->send($tenantRequest->user, new AppNotification(
+            title: $approved ? 'Permintaan disetujui' : 'Permintaan ditolak',
+            message: sprintf(
+                'Permintaan %s Anda %s.%s',
+                strtolower($tenantRequest->typeLabel()),
+                $approved ? 'telah disetujui' : 'belum dapat disetujui',
+                filled($tenantRequest->admin_note) ? ' Catatan admin: '.Str::limit($tenantRequest->admin_note, 140) : '',
+            ),
+            url: route('tenant.contracts.index'),
+            icon: $approved ? 'check-circle' : 'message',
+            tone: $approved ? 'success' : 'warning',
+            meta: ['kind' => 'tenant_request.updated', 'tenant_request_id' => $tenantRequest->id],
+        ));
+    }
+
     public function bookingCreated(Booking $booking): void
     {
         $booking->loadMissing('room.property');
@@ -222,6 +312,23 @@ class NotificationService
             tone: 'info',
             meta: ['kind' => 'booking.created', 'booking_id' => $booking->id],
         ));
+
+        $this->notifyBookingApplicant($booking, BookingStatusNotification::EVENT_CREATED);
+    }
+
+    public function bookingApproved(Booking $booking): void
+    {
+        $this->notifyBookingApplicant($booking, BookingStatusNotification::EVENT_APPROVED);
+    }
+
+    public function bookingRejected(Booking $booking): void
+    {
+        $this->notifyBookingApplicant($booking, BookingStatusNotification::EVENT_REJECTED);
+    }
+
+    public function bookingCancelled(Booking $booking): void
+    {
+        $this->notifyBookingApplicant($booking, BookingStatusNotification::EVENT_CANCELLED);
     }
 
     public function bookingExpired(Booking $booking): void
@@ -241,6 +348,20 @@ class NotificationService
             tone: 'warning',
             meta: ['kind' => 'booking.expired', 'booking_id' => $booking->id],
         ));
+
+        $this->notifyBookingApplicant($booking, BookingStatusNotification::EVENT_EXPIRED);
+    }
+
+    private function notifyBookingApplicant(Booking $booking, string $event): void
+    {
+        $booking->loadMissing('room.property');
+
+        if (filled($booking->email)) {
+            Notification::route('mail', $booking->email)
+                ->notify(new BookingStatusNotification($booking, $event));
+        }
+
+        $this->whatsapp->notifyBookingStatus($booking, $event);
     }
 
     public function contractExpiring(Contract $contract, int $days): bool

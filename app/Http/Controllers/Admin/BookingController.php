@@ -8,6 +8,7 @@ use App\Models\Booking;
 use App\Models\Contract;
 use App\Services\AuditLogger;
 use App\Services\BookingService;
+use App\Services\NotificationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -20,7 +21,7 @@ class BookingController extends Controller
         $search = trim((string) $request->string('search'));
 
         $bookings = Booking::query()
-            ->with(['room.property', 'reviewer'])
+            ->with(['room.property', 'reviewer', 'contract'])
             ->when(in_array($status, Booking::STATUSES, true), fn ($query) => $query->where('status', $status))
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($inner) use ($search) {
@@ -41,7 +42,7 @@ class BookingController extends Controller
         ]);
     }
 
-    public function approve(Request $request, Booking $booking, BookingService $bookings): RedirectResponse
+    public function approve(Request $request, Booking $booking, BookingService $bookings, NotificationService $notifications): RedirectResponse
     {
         if (! $booking->isPending()) {
             return back()->with('error', 'Pengajuan booking ini sudah diproses.');
@@ -80,10 +81,12 @@ class BookingController extends Controller
             ],
         );
 
+        $notifications->bookingApproved($booking);
+
         return back()->with('success', "Booking atas nama {$booking->name} disetujui.");
     }
 
-    public function reject(Request $request, Booking $booking, BookingService $bookings): RedirectResponse
+    public function reject(Request $request, Booking $booking, BookingService $bookings, NotificationService $notifications): RedirectResponse
     {
         $data = $request->validate([
             'admin_note' => ['nullable', 'string', 'max:500'],
@@ -120,10 +123,12 @@ class BookingController extends Controller
             ],
         );
 
+        $notifications->bookingRejected($closed);
+
         return back()->with('success', "Booking atas nama {$booking->name} ditolak dan kamar kembali tersedia.");
     }
 
-    public function cancel(Request $request, Booking $booking, BookingService $bookings): RedirectResponse
+    public function cancel(Request $request, Booking $booking, BookingService $bookings, NotificationService $notifications): RedirectResponse
     {
         if (! $booking->isOpen()) {
             return back()->with('error', 'Booking ini sudah selesai dan tidak dapat dibatalkan.');
@@ -163,6 +168,8 @@ class BookingController extends Controller
             ['status' => $oldStatus],
             ['status' => Booking::STATUS_CANCELLED, 'room_status' => $closed->room->status],
         );
+
+        $notifications->bookingCancelled($closed);
 
         return back()->with(
             'success',

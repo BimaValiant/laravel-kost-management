@@ -23,7 +23,7 @@ class MarkOverdueInvoicesCommand extends Command
             : now()->startOfDay();
 
         $invoices = Invoice::query()
-            ->where('status', Invoice::STATUS_UNPAID)
+            ->whereIn('status', [Invoice::STATUS_UNPAID, Invoice::STATUS_PARTIAL])
             ->whereDate('due_date', '<', $date->toDateString())
             ->with('contract.user')
             ->get();

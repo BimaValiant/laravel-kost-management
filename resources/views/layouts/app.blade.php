@@ -29,12 +29,14 @@
         ['label' => 'Tagihan', 'route' => 'admin.invoices.index', 'pattern' => 'admin.invoices.*', 'icon' => 'receipt'],
         ['label' => 'Pengeluaran', 'route' => 'admin.expenses.index', 'pattern' => 'admin.expenses.*', 'icon' => 'wallet'],
         ['label' => 'Komplain', 'route' => 'admin.complaints.index', 'pattern' => 'admin.complaints.*', 'icon' => 'message'],
+        ['label' => 'Permintaan', 'route' => 'admin.requests.index', 'pattern' => 'admin.requests.*', 'icon' => 'file'],
         ['label' => 'Laporan', 'route' => 'admin.reports.index', 'pattern' => 'admin.reports.*', 'icon' => 'chart'],
     ];
 
     $tenantNav = [
         ['label' => 'Beranda', 'route' => 'tenant.dashboard', 'pattern' => 'tenant.dashboard', 'icon' => 'home'],
-        ['label' => 'Tagihan', 'route' => 'tenant.invoices.index', 'pattern' => 'tenant.invoices.*', 'icon' => 'receipt'],
+        ['label' => 'Tagihan', 'route' => 'tenant.invoices.index', 'pattern' => 'tenant.invoices.*|tenant.payments.*', 'icon' => 'receipt'],
+        ['label' => 'Sewa', 'route' => 'tenant.contracts.index', 'pattern' => 'tenant.contracts.*|tenant.requests.*', 'icon' => 'file'],
         ['label' => 'Lapor', 'route' => 'tenant.complaints.index', 'pattern' => 'tenant.complaints.*', 'icon' => 'message'],
     ];
 
@@ -194,7 +196,7 @@
         </main>
 
         <nav class="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm md:hidden" aria-label="Navigasi bawah">
-            <div class="mx-auto grid max-w-lg grid-cols-3">
+            <div class="mx-auto grid max-w-lg grid-cols-4">
                 @foreach ($tenantNav as $item)
                     @php $active = request()->routeIs($item['pattern']); @endphp
                     <a href="{{ route($item['route']) }}"

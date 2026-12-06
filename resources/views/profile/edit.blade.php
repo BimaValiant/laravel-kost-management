@@ -16,6 +16,7 @@
                 </span>
                 <p class="mt-5 text-xl font-bold leading-tight tracking-tight text-slate-900">{{ Auth::user()->name }}</p>
                 <p class="mt-1 break-all text-xs text-slate-500">{{ Auth::user()->email }}</p>
+                <p class="mt-1 text-xs text-slate-500">{{ Auth::user()->phone ?: 'Nomor HP belum diisi' }}</p>
                 <div class="mt-6 border-t border-slate-200 pt-5">
                     <p class="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Peran</p>
                     <p class="mt-1.5 text-xs font-medium text-slate-700">{{ Auth::user()->isAdmin() ? 'Administrator' : 'Penghuni' }}</p>

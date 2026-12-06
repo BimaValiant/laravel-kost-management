@@ -116,6 +116,7 @@
             <nav class="hidden items-center gap-7 lg:flex" aria-label="Navigasi utama">
                 <a href="#beranda" class="text-sm font-semibold text-[#0F172A] transition-colors hover:text-[#254EDB]">Beranda</a>
                 <a href="#kamar" class="text-sm font-medium text-slate-500 transition-colors hover:text-[#254EDB]">Kamar</a>
+                <a href="{{ route('bookings.status') }}" class="text-sm font-medium text-slate-500 transition-colors hover:text-[#254EDB]">Cek Booking</a>
                 <a href="#keunggulan" class="text-sm font-medium text-slate-500 transition-colors hover:text-[#254EDB]">Keunggulan</a>
                 <a href="#faq" class="text-sm font-medium text-slate-500 transition-colors hover:text-[#254EDB]">FAQ</a>
             </nav>
@@ -169,6 +170,7 @@
             <nav class="mx-auto flex max-w-7xl flex-col px-5 py-3 sm:px-8" aria-label="Navigasi mobile">
                 <a href="#beranda" @click="mobileOpen = false" class="rounded-lg px-3 py-2.5 text-sm font-semibold text-[#0F172A] hover:bg-slate-50">Beranda</a>
                 <a href="#kamar" @click="mobileOpen = false" class="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Kamar</a>
+                <a href="{{ route('bookings.status') }}" @click="mobileOpen = false" class="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Cek Booking</a>
                 <a href="#keunggulan" @click="mobileOpen = false" class="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Keunggulan</a>
                 <a href="#faq" @click="mobileOpen = false" class="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">FAQ</a>
 
@@ -766,6 +768,7 @@
                         <h3 class="text-xs font-semibold uppercase tracking-[0.18em] text-white/70">Layanan</h3>
                         <ul class="mt-5 space-y-3 text-sm">
                             <li><a href="#kamar" class="text-white/80 transition-colors hover:text-white">Katalog Kamar</a></li>
+                            <li><a href="{{ route('bookings.status') }}" class="text-white/80 transition-colors hover:text-white">Cek Status Booking</a></li>
                             <li><a href="https://wa.me/{{ preg_replace('/\D+/', '', config('whatsapp.booking_number')) }}" target="_blank" rel="noopener" class="text-white/80 transition-colors hover:text-white">Booking via WhatsApp</a></li>
                             <li><a href="{{ route('login') }}" class="text-white/80 transition-colors hover:text-white">Portal Penghuni</a></li>
                             <li><a href="{{ route('login') }}" class="text-white/80 transition-colors hover:text-white">Pembayaran Online</a></li>
@@ -808,7 +811,11 @@
     {{-- Modal Pengajuan Booking Online --}}
     @if (session('booking_success'))
         <div class="fixed bottom-5 right-5 z-50 max-w-md rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm font-medium text-emerald-900 shadow-lg" role="status">
-            {{ session('booking_success') }}
+            <p>{{ session('booking_success') }}</p>
+            <a href="{{ route('bookings.status') }}" class="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 underline underline-offset-2 hover:text-emerald-950">
+                Cek status booking
+                <x-ui.icon name="arrow-right" class="h-3.5 w-3.5" />
+            </a>
         </div>
     @endif
 

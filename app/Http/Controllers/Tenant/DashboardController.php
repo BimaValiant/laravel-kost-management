@@ -37,15 +37,17 @@ class DashboardController extends Controller
             ->get();
 
         $unpaidInvoicesQuery = Invoice::whereHas('contract', fn ($query) => $query->where('user_id', $user->id))
-            ->whereIn('status', [Invoice::STATUS_UNPAID, Invoice::STATUS_OVERDUE]);
+            ->whereIn('status', Invoice::PAYABLE_STATUSES);
+
+        $unpaidInvoices = (clone $unpaidInvoicesQuery)->get();
 
         return view('dashboards.tenant', [
             'contract' => $contract,
             'remainingDays' => $remainingDays,
             'invoices' => $invoices,
             'recentComplaints' => $recentComplaints,
-            'unpaidAmount' => (clone $unpaidInvoicesQuery)->sum('total_amount'),
-            'unpaidCount' => (clone $unpaidInvoicesQuery)->count(),
+            'unpaidAmount' => $unpaidInvoices->sum(fn (Invoice $invoice) => $invoice->remainingAmount()),
+            'unpaidCount' => $unpaidInvoices->count(),
             'activeComplaints' => $user->complaints()
                 ->whereIn('status', [Complaint::STATUS_PENDING, Complaint::STATUS_IN_PROGRESS])
                 ->count(),

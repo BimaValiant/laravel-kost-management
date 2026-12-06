@@ -19,8 +19,10 @@
             <div class="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-6">
                 <div>
                     <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">{{ $invoice->invoice_number }}</p>
-                    <p class="mt-2 text-3xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-4xl">{{ rupiah($invoice->total_amount) }}</p>
-                    <p class="mt-1.5 text-sm text-slate-500">Jatuh tempo {{ $invoice->due_date->format('d M Y') }}</p>
+                    <p class="mt-2 text-3xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-4xl">{{ rupiah($invoice->isPartial() ? $invoice->remainingAmount() : $invoice->total_amount) }}</p>
+                    <p class="mt-1.5 text-sm text-slate-500">
+                        {{ $invoice->isPartial() ? 'Sisa tagihan' : 'Total tagihan' }} &middot; jatuh tempo {{ $invoice->due_date->format('d M Y') }}
+                    </p>
                 </div>
                 <x-ui.badge tone="warn">Menunggu Pembayaran</x-ui.badge>
             </div>
@@ -42,6 +44,16 @@
                     <dt class="text-xs font-medium text-slate-500">Biaya tambahan</dt>
                     <dd class="mt-1 text-sm font-semibold text-slate-900 tabular-nums">{{ rupiah($invoice->additional_fee) }}</dd>
                 </div>
+                @if ((float) $invoice->amount_paid > 0)
+                    <div>
+                        <dt class="text-xs font-medium text-slate-500">Sudah dibayar</dt>
+                        <dd class="mt-1 text-sm font-semibold text-emerald-700 tabular-nums">{{ rupiah($invoice->amount_paid) }}</dd>
+                    </div>
+                    <div>
+                        <dt class="text-xs font-medium text-slate-500">Sisa yang ditagih Midtrans</dt>
+                        <dd class="mt-1 text-sm font-semibold text-[#254EDB] tabular-nums">{{ rupiah($invoice->remainingAmount()) }}</dd>
+                    </div>
+                @endif
             </dl>
 
             <div class="mt-6 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3.5">

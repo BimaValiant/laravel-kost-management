@@ -19,7 +19,15 @@
             @endif
         </x-ui.panel>
 
-        <x-ui.panel title="Tanggapan" eyebrow="02 / Tindak lanjut">
+        <x-ui.panel title="Diskusi" eyebrow="02 / Percakapan">
+            @include('complaints._thread', [
+                'complaint' => $complaint,
+                'action' => route('admin.complaints.comments.store', $complaint),
+                'emptyText' => 'Belum ada diskusi. Tulis tanggapan atau pertanyaan untuk penghuni.',
+            ])
+        </x-ui.panel>
+
+        <x-ui.panel title="Tanggapan" eyebrow="03 / Tindak lanjut">
             <form method="POST" action="{{ route('admin.complaints.update', $complaint) }}" class="space-y-6">
                 @csrf
                 @method('PUT')

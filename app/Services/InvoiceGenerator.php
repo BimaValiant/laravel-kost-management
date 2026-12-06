@@ -24,24 +24,35 @@ class InvoiceGenerator
     public function generate(string $month): array
     {
         $billingMonth = parse_month($month);
+        $billingMonthStart = $billingMonth->copy()->startOfMonth();
         $billingMonthEnd = $billingMonth->copy()->endOfMonth();
         $created = 0;
         $skipped = 0;
         $newInvoices = [];
 
-        DB::transaction(function () use ($billingMonth, $billingMonthEnd, &$created, &$skipped, &$newInvoices) {
+        DB::transaction(function () use ($billingMonthStart, $billingMonthEnd, &$created, &$skipped, &$newInvoices) {
             Contract::where('status', Contract::STATUS_ACTIVE)
                 // Only bill contracts whose rental period overlaps the billing month.
                 // Without this, future contracts (not yet started) and contracts that
                 // already ended would still receive an invoice.
                 ->whereDate('start_date', '<=', $billingMonthEnd->toDateString())
-                ->whereDate('end_date', '>=', $billingMonth->toDateString())
+                ->whereDate('end_date', '>=', $billingMonthStart->toDateString())
                 ->with('room')
                 ->orderBy('id')
-                ->chunkById(100, function ($contracts) use ($billingMonth, &$created, &$skipped, &$newInvoices) {
+                ->chunkById(100, function ($contracts) use ($billingMonthStart, $billingMonthEnd, &$created, &$skipped, &$newInvoices) {
                     foreach ($contracts as $contract) {
+                        $period = $this->resolvePeriod($contract, $billingMonthStart, $billingMonthEnd);
+
+                        // Kontrak dengan periode tidak valid (mis. tanggal selesai
+                        // lebih awal dari tanggal mulai) tidak boleh menghasilkan tagihan.
+                        if ($period === null) {
+                            $skipped++;
+
+                            continue;
+                        }
+
                         $exists = Invoice::where('contract_id', $contract->id)
-                            ->whereDate('billing_month', $billingMonth->toDateString())
+                            ->whereDate('billing_month', $billingMonthStart->toDateString())
                             ->exists();
 
                         if ($exists) {
@@ -54,13 +65,16 @@ class InvoiceGenerator
                             $invoice = Invoice::create([
                                 'contract_id' => $contract->id,
                                 'invoice_number' => $this->uniqueInvoiceNumber(),
-                                'billing_month' => $billingMonth->toDateString(),
-                                'base_amount' => $contract->rent_amount,
+                                'billing_month' => $billingMonthStart->toDateString(),
+                                'period_start' => $period['start']->toDateString(),
+                                'period_end' => $period['end']->toDateString(),
+                                'is_prorated' => $period['is_prorated'],
+                                'proration_days' => $period['proration_days'],
+                                'base_amount' => $period['base_amount'],
                                 'additional_fee' => 0,
-                                'total_amount' => $contract->rent_amount,
-                                'due_date' => $billingMonth->copy()
-                                    ->day(min($contract->due_day, $billingMonth->daysInMonth))
-                                    ->toDateString(),
+                                'total_amount' => $period['base_amount'],
+                                'amount_paid' => 0,
+                                'due_date' => $period['due_date']->toDateString(),
                                 'status' => Invoice::STATUS_UNPAID,
                             ]);
                         } catch (UniqueConstraintViolationException $exception) {
@@ -69,7 +83,7 @@ class InvoiceGenerator
                             // insert. The unique index is the final guard; treat it
                             // as "already generated" instead of failing the run.
                             $duplicate = Invoice::where('contract_id', $contract->id)
-                                ->whereDate('billing_month', $billingMonth->toDateString())
+                                ->whereDate('billing_month', $billingMonthStart->toDateString())
                                 ->lockForUpdate()
                                 ->first();
 
@@ -100,6 +114,55 @@ class InvoiceGenerator
             'created' => $created,
             'skipped' => $skipped,
             'month' => $billingMonth,
+        ];
+    }
+
+    /**
+     * Hitung periode yang ditagihkan, termasuk prorata untuk bulan pertama.
+     *
+     * @return array{start: Carbon, end: Carbon, due_date: Carbon, is_prorated: bool, proration_days: int|null, base_amount: float}|null
+     */
+    private function resolvePeriod(Contract $contract, Carbon $billingMonthStart, Carbon $billingMonthEnd): ?array
+    {
+        $contractStart = $contract->start_date?->copy()->startOfDay();
+        $contractEnd = $contract->end_date?->copy()->startOfDay();
+
+        if (! $contractStart || ! $contractEnd || $contractEnd->lt($contractStart)) {
+            return null;
+        }
+
+        $periodStart = $contractStart->gt($billingMonthStart) ? $contractStart->copy() : $billingMonthStart->copy();
+        $periodEnd = $contractEnd->lt($billingMonthEnd) ? $contractEnd->copy() : $billingMonthEnd->copy();
+
+        if ($periodStart->gt($periodEnd)) {
+            return null;
+        }
+
+        // Prorata hanya untuk bulan pertama kontrak ketika penghuni masuk
+        // setelah tanggal 1. Bulan berikutnya ditagih penuh.
+        $isProrated = $contractStart->isSameMonth($billingMonthStart) && $contractStart->day > 1;
+        $daysInMonth = $billingMonthStart->daysInMonth;
+        $prorationDays = $isProrated
+            ? (int) $periodStart->diffInDays($periodEnd) + 1
+            : null;
+        $baseAmount = $isProrated
+            ? round($contract->rent() * $prorationDays / $daysInMonth, 2)
+            : $contract->rent();
+
+        $dueDate = $billingMonthStart->copy()->day(min($contract->due_day, $daysInMonth));
+
+        // Jatuh tempo tidak boleh mendahului periode sewa dimulai.
+        if ($dueDate->lt($periodStart)) {
+            $dueDate = $periodStart->copy();
+        }
+
+        return [
+            'start' => $periodStart,
+            'end' => $periodEnd,
+            'due_date' => $dueDate,
+            'is_prorated' => $isProrated,
+            'proration_days' => $prorationDays,
+            'base_amount' => $baseAmount,
         ];
     }
 

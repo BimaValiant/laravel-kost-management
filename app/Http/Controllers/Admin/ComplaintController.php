@@ -44,7 +44,7 @@ class ComplaintController extends Controller
     public function edit(Complaint $complaint): View
     {
         return view('admin.complaints.edit', [
-            'complaint' => $complaint->load('user', 'room.property'),
+            'complaint' => $complaint->load('user', 'room.property', 'comments.user'),
             'statuses' => Complaint::STATUSES,
         ]);
     }
@@ -62,5 +62,21 @@ class ComplaintController extends Controller
 
         return redirect()->route('admin.complaints.index')
             ->with('success', 'Status komplain berhasil diperbarui.');
+    }
+
+    public function comment(Request $request, Complaint $complaint, NotificationService $notifications): RedirectResponse
+    {
+        $data = $request->validate([
+            'body' => ['required', 'string', 'max:2000'],
+        ]);
+
+        $comment = $complaint->comments()->create([
+            'user_id' => auth()->id(),
+            'body' => trim($data['body']),
+        ]);
+
+        $notifications->complaintCommentAdded($complaint, $comment);
+
+        return back()->with('success', 'Komentar berhasil dikirim.');
     }
 }

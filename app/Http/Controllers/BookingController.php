@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Models\Booking;
+use App\Models\Contract;
 use App\Models\Room;
 use App\Services\AuditLogger;
 use App\Services\BookingService;
@@ -12,6 +13,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
 
 class BookingController extends Controller
 {
@@ -67,6 +69,7 @@ class BookingController extends Controller
             [],
             [
                 'room_id' => $booking->room_id,
+                'reference' => $booking->reference,
                 'name' => $booking->name,
                 'email' => $booking->email,
                 'phone' => $booking->phone,
@@ -80,7 +83,103 @@ class BookingController extends Controller
 
         return redirect()->route('home')->with(
             'booking_success',
-            "Pengajuan booking untuk Kamar {$booking->room->room_number} berhasil dikirim. Admin akan menghubungi Anda sebelum {$booking->expires_at->translatedFormat('d M Y H:i')}.",
+            "Pengajuan booking untuk Kamar {$booking->room->room_number} berhasil dikirim. Kode booking Anda: {$booking->reference}. Admin akan menghubungi Anda sebelum {$booking->expires_at->translatedFormat('d M Y H:i')}.",
         );
+    }
+
+    public function status(Request $request, ?string $reference = null): View
+    {
+        $reference = strtoupper(trim((string) ($reference ?? $request->query('reference', $request->query('code', '')))));
+        $booking = null;
+        $lookupError = null;
+
+        if ($reference !== '') {
+            $booking = Booking::with(['room.property', 'contract'])
+                ->where('reference', $reference)
+                ->first();
+
+            if (! $booking) {
+                $lookupError = 'Kode booking tidak ditemukan. Periksa kembali kode yang Anda terima.';
+            }
+        }
+
+        return view('bookings.status', [
+            'reference' => $reference,
+            'booking' => $booking,
+            'lookupError' => $lookupError,
+        ]);
+    }
+
+    public function cancel(Request $request, BookingService $bookings, NotificationService $notifications): RedirectResponse
+    {
+        $data = $request->validate([
+            'reference' => ['required', 'string', 'max:20'],
+            'email' => ['required', 'email', 'max:150'],
+        ]);
+
+        $reference = strtoupper(trim($data['reference']));
+
+        $booking = Booking::where('reference', $reference)
+            ->where('email', $data['email'])
+            ->first();
+
+        if (! $booking) {
+            throw ValidationException::withMessages([
+                'reference' => 'Kode booking dan email tidak cocok. Periksa kembali data Anda.',
+            ]);
+        }
+
+        if (! $booking->isOpen()) {
+            return redirect()
+                ->route('bookings.status', ['reference' => $booking->reference])
+                ->with('error', 'Booking ini sudah selesai dan tidak dapat dibatalkan.');
+        }
+
+        if ($this->hasActiveContract($booking)) {
+            return redirect()
+                ->route('bookings.status', ['reference' => $booking->reference])
+                ->with('error', 'Kamar ini sudah memiliki kontrak aktif. Hubungi admin untuk perubahan.');
+        }
+
+        $oldStatus = $booking->status;
+
+        $closed = $bookings->close(
+            $booking,
+            Booking::STATUS_CANCELLED,
+            [Booking::STATUS_PENDING, Booking::STATUS_APPROVED],
+            'Dibatalkan oleh calon penghuni melalui halaman cek status booking.',
+        );
+
+        if (! $closed) {
+            return redirect()
+                ->route('bookings.status', ['reference' => $booking->reference])
+                ->with('error', 'Booking ini sudah diproses. Silakan muat ulang halaman.');
+        }
+
+        AuditLogger::record(
+            AuditLog::EVENT_BOOKING_CANCELLED,
+            $closed,
+            sprintf(
+                'Booking #%d atas nama %s untuk kamar %s dibatalkan calon penghuni.',
+                $closed->id,
+                $closed->name,
+                $closed->room->room_number,
+            ),
+            ['status' => $oldStatus],
+            ['status' => Booking::STATUS_CANCELLED, 'room_status' => $closed->room->status],
+        );
+
+        $notifications->bookingCancelled($closed);
+
+        return redirect()
+            ->route('bookings.status', ['reference' => $closed->reference])
+            ->with('success', 'Booking berhasil dibatalkan. Kamar kembali tersedia untuk calon penghuni lain.');
+    }
+
+    private function hasActiveContract(Booking $booking): bool
+    {
+        return Contract::where('room_id', $booking->room_id)
+            ->where('status', Contract::STATUS_ACTIVE)
+            ->exists();
     }
 }

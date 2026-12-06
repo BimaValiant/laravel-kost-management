@@ -1,5 +1,5 @@
 <p class="mb-6 text-xs leading-relaxed text-muted">
-    Perbarui nama dan alamat email yang terhubung dengan akun Anda.
+    Perbarui nama, alamat email, dan nomor HP yang terhubung dengan akun Anda.
 </p>
 
 <form id="send-verification" method="post" action="{{ route('verification.send') }}">
@@ -19,6 +19,11 @@
         <x-ui.field label="Alamat email" for="email">
             <x-text-input id="email" name="email" type="email" class="block w-full" :value="old('email', $user->email)" required autocomplete="username" />
             <x-input-error class="mt-2" :messages="$errors->get('email')" />
+        </x-ui.field>
+
+        <x-ui.field label="Nomor HP" for="phone" hint="Nomor ini digunakan admin untuk menghubungi Anda terkait sewa dan pembayaran." class="sm:col-span-2">
+            <x-text-input id="phone" name="phone" type="tel" class="block w-full" :value="old('phone', $user->phone)" autocomplete="tel" placeholder="Contoh: 081234567890" />
+            <x-input-error class="mt-2" :messages="$errors->get('phone')" />
         </x-ui.field>
     </div>
 

@@ -49,6 +49,7 @@
                                 <tr class="row-hover">
                                     <td class="td-ui">
                                         <p class="text-[13px] font-semibold">{{ $booking->name }}</p>
+                                        <p class="mt-0.5 font-mono text-[10px] font-semibold tracking-wide text-[#254EDB]">{{ $booking->reference }}</p>
                                         <p class="mt-0.5 text-[11px] text-muted">{{ $booking->phone }} · {{ $booking->email }}</p>
                                         @if ($booking->notes)
                                             <p class="mt-1 text-[11px] text-slate-600">"{{ $booking->notes }}"</p>
@@ -63,8 +64,8 @@
                                         <p class="mt-0.5 text-[11px] text-muted">{{ $booking->duration_months }} bulan</p>
                                     </td>
                                     <td class="td-ui">
-                                        <x-ui.badge :tone="$booking->status === 'approved' ? 'live' : ($booking->status === 'rejected' || $booking->status === 'cancelled' ? 'alert' : 'warn')">
-                                            {{ Str::headline($booking->status) }}
+                                        <x-ui.badge :tone="$booking->status === 'approved' || $booking->status === 'converted' ? 'live' : ($booking->status === 'rejected' || $booking->status === 'cancelled' ? 'alert' : 'warn')">
+                                            {{ $booking->statusLabel() }}
                                         </x-ui.badge>
                                         @if ($booking->isOpen() && $booking->expires_at)
                                             <p class="mt-1 text-[10px] text-muted">
@@ -106,6 +107,15 @@
                                                         <x-ui.button type="submit" variant="danger" size="sm">Batalkan</x-ui.button>
                                                     </div>
                                                 </form>
+                                            </div>
+                                        @elseif ($booking->status === \App\Models\Booking::STATUS_CONVERTED)
+                                            <div class="ml-auto flex w-56 flex-col items-end gap-2">
+                                                @if ($booking->contract)
+                                                    <x-ui.button :href="route('admin.contracts.edit', $booking->contract)" variant="quiet" size="sm">
+                                                        Lihat Kontrak #{{ $booking->contract->id }}
+                                                    </x-ui.button>
+                                                @endif
+                                                <span class="text-[11px] text-muted">Sudah dikonversi</span>
                                             </div>
                                         @else
                                             <span class="text-[11px] text-muted">

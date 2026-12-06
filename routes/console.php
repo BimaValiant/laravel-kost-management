@@ -13,3 +13,5 @@ Schedule::command('bookings:expire')->hourly()->withoutOverlapping();
 Schedule::command('invoices:mark-overdue')->dailyAt('00:05')->withoutOverlapping();
 Schedule::command('invoices:generate')->monthlyOn(1, '00:10')->withoutOverlapping();
 Schedule::command('invoices:remind --days=3')->dailyAt('08:00')->withoutOverlapping();
+Schedule::command('midtrans:check-status --days=30')->hourly()->withoutOverlapping();
+Schedule::command('midtrans:check-status --include-paid --days=30')->dailyAt('00:15')->withoutOverlapping();

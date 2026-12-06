@@ -4,6 +4,7 @@
         ['label' => 'Properti', 'route' => 'admin.properties.index', 'pattern' => 'admin.properties*'],
         ['label' => 'Penghuni', 'route' => 'admin.tenants.index', 'pattern' => 'admin.tenants.*'],
         ['label' => 'Komplain', 'route' => 'admin.complaints.index', 'pattern' => 'admin.complaints.*'],
+        ['label' => 'Permintaan', 'route' => 'admin.requests.index', 'pattern' => 'admin.requests.*'],
         ['label' => 'Kontrak', 'route' => 'admin.contracts.index', 'pattern' => 'admin.contracts.*'],
         ['label' => 'Booking', 'route' => 'admin.bookings.index', 'pattern' => 'admin.bookings.*'],
         ['label' => 'Tagihan', 'route' => 'admin.invoices.index', 'pattern' => 'admin.invoices.*'],

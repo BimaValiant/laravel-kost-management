@@ -11,6 +11,7 @@ use App\Http\Controllers\Admin\PropertyController;
 use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\RoomController;
 use App\Http\Controllers\Admin\TenantController;
+use App\Http\Controllers\Admin\TenantRequestController as AdminTenantRequestController;
 use App\Http\Controllers\BookingController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\MidtransWebhookController;
@@ -18,14 +19,23 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PrivateFileController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Tenant\ComplaintController as TenantComplaintController;
+use App\Http\Controllers\Tenant\ContractController as TenantContractController;
 use App\Http\Controllers\Tenant\DashboardController as TenantDashboardController;
 use App\Http\Controllers\Tenant\InvoiceController as TenantInvoiceController;
+use App\Http\Controllers\Tenant\PaymentController as TenantPaymentController;
+use App\Http\Controllers\Tenant\TenantRequestController as TenantRequestController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [HomeController::class, 'index'])->name('home');
 Route::post('/bookings', [BookingController::class, 'store'])
     ->middleware('throttle:10,1')
     ->name('bookings.store');
+Route::get('/booking/status/{reference?}', [BookingController::class, 'status'])
+    ->middleware('throttle:30,1')
+    ->name('bookings.status');
+Route::post('/booking/status/cancel', [BookingController::class, 'cancel'])
+    ->middleware('throttle:10,1')
+    ->name('bookings.cancel');
 
 // Midtrans calls this endpoint server-to-server, so it is outside auth and CSRF protected routes.
 Route::post('/midtrans/webhook', [MidtransWebhookController::class, 'handle'])
@@ -69,6 +79,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('tenants/{tenant}', [TenantController::class, 'update'])->name('tenants.update');
         Route::delete('tenants/{tenant}', [TenantController::class, 'destroy'])->name('tenants.destroy');
 
+        Route::get('requests', [AdminTenantRequestController::class, 'index'])->name('requests.index');
+        Route::patch('requests/{tenantRequest}', [AdminTenantRequestController::class, 'update'])->name('requests.update');
+
         Route::resource('contracts', ContractController::class)->except(['show', 'destroy']);
         Route::patch('contracts/{contract}/extend', [ContractController::class, 'extend'])->name('contracts.extend');
         Route::patch('contracts/{contract}/end', [ContractController::class, 'end'])->name('contracts.end');
@@ -83,14 +96,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('invoices/{invoice}/edit', [InvoiceController::class, 'edit'])->name('invoices.edit');
         Route::get('invoices/{invoice}/history', [InvoiceController::class, 'history'])->name('invoices.history');
         Route::get('invoices/{invoice}/receipt', [InvoiceController::class, 'receipt'])->name('invoices.receipt');
+        Route::get('invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->name('invoices.pdf');
         Route::put('invoices/{invoice}', [InvoiceController::class, 'update'])->name('invoices.update');
         Route::patch('invoices/{invoice}/pay', [InvoiceController::class, 'markAsPaid'])->name('invoices.pay');
+        Route::post('invoices/{invoice}/payments', [InvoiceController::class, 'recordPayment'])->name('invoices.payments.store');
+        Route::patch('invoices/{invoice}/cancel', [InvoiceController::class, 'cancel'])->name('invoices.cancel');
+        Route::patch('invoices/{invoice}/void', [InvoiceController::class, 'void'])->name('invoices.void');
+        Route::patch('invoices/{invoice}/check-payment', [InvoiceController::class, 'checkPayment'])->name('invoices.check-payment');
+        Route::post('invoices/{invoice}/email', [InvoiceController::class, 'email'])->name('invoices.email');
 
         Route::get('audit-logs', [AuditLogController::class, 'index'])->name('audit-logs.index');
 
         Route::get('complaints', [AdminComplaintController::class, 'index'])->name('complaints.index');
         Route::get('complaints/{complaint}/edit', [AdminComplaintController::class, 'edit'])->name('complaints.edit');
         Route::put('complaints/{complaint}', [AdminComplaintController::class, 'update'])->name('complaints.update');
+        Route::post('complaints/{complaint}/comments', [AdminComplaintController::class, 'comment'])->name('complaints.comments.store');
 
         Route::resource('expenses', ExpenseController::class)->except(['show']);
 
@@ -103,11 +123,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::get('invoices', [TenantInvoiceController::class, 'index'])->name('invoices.index');
         Route::get('invoices/{invoice}/receipt', [TenantInvoiceController::class, 'receipt'])->name('invoices.receipt');
+        Route::get('invoices/{invoice}/pdf', [TenantInvoiceController::class, 'pdf'])->name('invoices.pdf');
         Route::post('invoices/{invoice}/pay', [TenantInvoiceController::class, 'pay'])->name('invoices.pay');
+        Route::patch('invoices/{invoice}/check-payment', [TenantInvoiceController::class, 'checkPayment'])->name('invoices.check-payment');
 
         Route::get('complaints', [TenantComplaintController::class, 'index'])->name('complaints.index');
         Route::get('complaints/create', [TenantComplaintController::class, 'create'])->name('complaints.create');
         Route::post('complaints', [TenantComplaintController::class, 'store'])->name('complaints.store');
+        Route::post('complaints/{complaint}/comments', [TenantComplaintController::class, 'comment'])->name('complaints.comments.store');
+
+        Route::get('contracts', [TenantContractController::class, 'index'])->name('contracts.index');
+        Route::get('contracts/{contract}/pdf', [TenantContractController::class, 'pdf'])->name('contracts.pdf');
+        Route::post('requests', [TenantRequestController::class, 'store'])->name('requests.store');
+
+        Route::get('payments', [TenantPaymentController::class, 'index'])->name('payments.index');
+        Route::get('payments/pdf', [TenantPaymentController::class, 'pdf'])->name('payments.pdf');
     });
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
