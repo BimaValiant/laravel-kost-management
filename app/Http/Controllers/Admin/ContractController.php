@@ -27,8 +27,10 @@ class ContractController extends Controller
         $search = trim((string) $request->string('search'));
         $status = $request->string('status')->toString();
         $propertyId = $request->integer('property_id');
+        $visiblePropertyIds = $request->user()->accessiblePropertyIds();
 
         $contracts = Contract::with(['user', 'room.property'])
+            ->when($visiblePropertyIds !== null, fn ($query) => $query->whereHas('room', fn ($roomQuery) => $roomQuery->whereIn('property_id', $visiblePropertyIds)))
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($inner) use ($search) {
                     $inner->whereHas('user', fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))
@@ -47,21 +49,25 @@ class ContractController extends Controller
             'search' => $search,
             'status' => $status,
             'propertyId' => $propertyId,
-            'properties' => Property::orderBy('name')->get(['id', 'name']),
+            'properties' => Property::query()->visibleTo($request->user())->orderBy('name')->get(['id', 'name']),
             'statuses' => Contract::STATUSES,
         ]);
     }
 
     public function create(Request $request): View
     {
+        $visiblePropertyIds = $request->user()->accessiblePropertyIds();
+
         $booking = $request->filled('booking_id')
             ? Booking::with('room.property')
                 ->whereKey($request->integer('booking_id'))
                 ->where('status', Booking::STATUS_APPROVED)
+                ->when($visiblePropertyIds !== null, fn ($query) => $query->whereHas('room', fn ($roomQuery) => $roomQuery->whereIn('property_id', $visiblePropertyIds)))
                 ->first()
             : null;
 
         $rooms = Room::where('status', Room::STATUS_AVAILABLE)
+            ->when($visiblePropertyIds !== null, fn ($query) => $query->whereIn('property_id', $visiblePropertyIds))
             ->with('property')
             ->orderBy('room_number')
             ->get();
@@ -74,6 +80,9 @@ class ContractController extends Controller
         // contract. Exclude tenants that already have an active contract.
         $tenants = User::where('role', User::ROLE_TENANT)
             ->whereDoesntHave('contracts', fn ($query) => $query->where('status', Contract::STATUS_ACTIVE))
+            ->when($visiblePropertyIds !== null, function ($query) use ($visiblePropertyIds) {
+                $query->whereHas('contracts.room', fn ($roomQuery) => $roomQuery->whereIn('property_id', $visiblePropertyIds));
+            })
             ->orderBy('name')
             ->get(['id', 'name', 'email', 'phone']);
 
@@ -132,6 +141,12 @@ class ContractController extends Controller
             if (! $room) {
                 throw ValidationException::withMessages([
                     'room_id' => 'Kamar ini sudah tidak tersedia. Silakan pilih kamar lain.',
+                ]);
+            }
+
+            if (! auth()->user()->canAccessProperty($room->property_id)) {
+                throw ValidationException::withMessages([
+                    'room_id' => 'Anda tidak memiliki akses ke properti kamar ini.',
                 ]);
             }
 

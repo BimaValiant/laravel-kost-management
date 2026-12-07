@@ -39,6 +39,8 @@ class NotificationService
             icon: 'receipt',
             tone: 'info',
             meta: ['kind' => 'invoice.created', 'invoice_id' => $invoice->id],
+            mail: true,
+            mailSubject: 'Tagihan baru '.$invoice->invoice_number,
         ));
     }
 
@@ -63,6 +65,8 @@ class NotificationService
             icon: 'clock',
             tone: 'warning',
             meta: ['kind' => 'invoice.reminder', 'invoice_id' => $invoice->id],
+            mail: true,
+            mailSubject: 'Pengingat jatuh tempo '.$invoice->invoice_number,
         ));
     }
 
@@ -87,6 +91,8 @@ class NotificationService
             icon: 'receipt',
             tone: 'danger',
             meta: ['kind' => 'invoice.overdue', 'invoice_id' => $invoice->id],
+            mail: true,
+            mailSubject: 'Tagihan jatuh tempo '.$invoice->invoice_number,
         ));
     }
 
@@ -106,6 +112,8 @@ class NotificationService
             icon: 'check-circle',
             tone: 'success',
             meta: ['kind' => 'invoice.paid', 'invoice_id' => $invoice->id],
+            mail: true,
+            mailSubject: 'Pembayaran diterima '.$invoice->invoice_number,
         ));
 
         if (! $notifyAdmins) {
@@ -190,6 +198,7 @@ class NotificationService
             icon: 'message',
             tone: $complaint->isResolved() ? 'success' : 'info',
             meta: ['kind' => 'complaint.replied', 'complaint_id' => $complaint->id],
+            mail: true,
         ));
     }
 
@@ -290,6 +299,7 @@ class NotificationService
             icon: $approved ? 'check-circle' : 'message',
             tone: $approved ? 'success' : 'warning',
             meta: ['kind' => 'tenant_request.updated', 'tenant_request_id' => $tenantRequest->id],
+            mail: true,
         ));
     }
 

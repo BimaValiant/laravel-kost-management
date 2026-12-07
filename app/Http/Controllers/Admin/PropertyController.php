@@ -19,6 +19,7 @@ class PropertyController extends Controller
         $search = trim((string) $request->string('search'));
 
         $properties = Property::withCount('rooms')
+            ->visibleTo($request->user())
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($inner) use ($search) {
                     $inner->where('name', 'like', "%{$search}%")
@@ -38,11 +39,15 @@ class PropertyController extends Controller
 
     public function create(): View
     {
+        abort_unless(request()->user()->isAdmin(), 403, 'Hanya administrator yang dapat menambah properti.');
+
         return view('admin.properties.create');
     }
 
     public function store(StorePropertyRequest $request): RedirectResponse
     {
+        abort_unless($request->user()->isAdmin(), 403, 'Hanya administrator yang dapat menambah properti.');
+
         $property = Property::create($request->validated());
 
         AuditLogger::record(
@@ -86,6 +91,8 @@ class PropertyController extends Controller
 
     public function destroy(Property $property): RedirectResponse
     {
+        abort_unless(request()->user()->isAdmin(), 403, 'Hanya administrator yang dapat menghapus properti.');
+
         if ($property->rooms()->exists()) {
             return back()->with('error', 'Properti tidak dapat dihapus karena masih memiliki kamar.');
         }

@@ -22,3 +22,17 @@
         </ul>
     </div>
 @endif
+
+@if (session('import_errors') && count(session('import_errors')) > 0)
+    <div class="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5" role="alert">
+        <p class="text-xs font-semibold uppercase tracking-wider text-amber-800">Sebagian baris tidak diimpor</p>
+        <ul class="mt-2.5 space-y-1">
+            @foreach (session('import_errors') as $error)
+                <li class="flex gap-2 text-sm leading-relaxed text-amber-800"><span>&bull;</span>{{ $error }}</li>
+            @endforeach
+        </ul>
+        @if (count(session('import_errors')) >= 20)
+            <p class="mt-2 text-xs text-amber-700">Hanya 20 kesalahan pertama yang ditampilkan.</p>
+        @endif
+    </div>
+@endif

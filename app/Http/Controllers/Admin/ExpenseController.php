@@ -11,6 +11,7 @@ use App\Models\Property;
 use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
 class ExpenseController extends Controller
@@ -20,8 +21,10 @@ class ExpenseController extends Controller
         $month = parse_month($request->string('month')->toString());
         $search = trim((string) $request->string('search'));
         $selectedProperty = $request->integer('property_id');
+        $visiblePropertyIds = $request->user()->accessiblePropertyIds();
 
         $query = Expense::with('property')
+            ->when($visiblePropertyIds !== null, fn ($query) => $query->whereIn('property_id', $visiblePropertyIds))
             ->whereBetween('expense_date', [
                 $month->copy()->startOfMonth(),
                 $month->copy()->endOfMonth(),
@@ -45,7 +48,7 @@ class ExpenseController extends Controller
 
         return view('admin.expenses.index', [
             'expenses' => $expenses,
-            'properties' => Property::orderBy('name')->get(),
+            'properties' => Property::query()->visibleTo($request->user())->orderBy('name')->get(),
             'month' => $month->format('Y-m'),
             'search' => $search,
             'selectedProperty' => $selectedProperty,
@@ -54,16 +57,27 @@ class ExpenseController extends Controller
         ]);
     }
 
-    public function create(): View
+    public function create(Request $request): View
     {
         return view('admin.expenses.create', [
-            'properties' => Property::orderBy('name')->get(),
+            'properties' => Property::query()->visibleTo($request->user())->orderBy('name')->get(),
         ]);
     }
 
     public function store(StoreExpenseRequest $request): RedirectResponse
     {
-        $expense = Expense::create($request->validated());
+        $data = $request->validated();
+
+        abort_unless($request->user()->canAccessProperty((int) $data['property_id']), 403);
+
+        $receipt = $request->file('receipt');
+        unset($data['receipt']);
+
+        if ($receipt) {
+            $data['receipt_path'] = $receipt->store('expenses', 'local');
+        }
+
+        $expense = Expense::create($data);
 
         AuditLogger::record(
             AuditLog::EVENT_EXPENSE_CREATED,
@@ -73,23 +87,50 @@ class ExpenseController extends Controller
             $this->expenseSnapshot($expense),
         );
 
+        if ($receipt) {
+            AuditLogger::record(
+                AuditLog::EVENT_EXPENSE_RECEIPT_UPLOADED,
+                $expense,
+                "Bukti pengeluaran {$expense->title} diunggah.",
+                [],
+                ['receipt_path' => $expense->receipt_path],
+            );
+        }
+
         return redirect()->route('admin.expenses.index')
             ->with('success', 'Pengeluaran berhasil dicatat.');
     }
 
-    public function edit(Expense $expense): View
+    public function edit(Request $request, Expense $expense): View
     {
+        abort_unless($request->user()->canAccessProperty($expense->property_id), 403);
+
         return view('admin.expenses.edit', [
             'expense' => $expense,
-            'properties' => Property::orderBy('name')->get(),
+            'properties' => Property::query()->visibleTo($request->user())->orderBy('name')->get(),
         ]);
     }
 
     public function update(UpdateExpenseRequest $request, Expense $expense): RedirectResponse
     {
-        $before = $this->expenseSnapshot($expense);
+        abort_unless($request->user()->canAccessProperty($expense->property_id), 403);
+        abort_unless($request->user()->canAccessProperty((int) $request->validated('property_id')), 403);
 
-        $expense->update($request->validated());
+        $before = $this->expenseSnapshot($expense);
+        $data = $request->validated();
+        $receipt = $request->file('receipt');
+        $removeReceipt = $request->boolean('remove_receipt');
+        unset($data['receipt'], $data['remove_receipt']);
+
+        if ($receipt || $removeReceipt) {
+            if ($expense->receipt_path) {
+                Storage::disk('local')->delete($expense->receipt_path);
+            }
+
+            $data['receipt_path'] = $receipt?->store('expenses', 'local');
+        }
+
+        $expense->update($data);
 
         $changes = AuditLogger::diff($before, $this->expenseSnapshot($expense->fresh()));
 
@@ -103,12 +144,24 @@ class ExpenseController extends Controller
             );
         }
 
+        if ($receipt) {
+            AuditLogger::record(
+                AuditLog::EVENT_EXPENSE_RECEIPT_UPLOADED,
+                $expense,
+                "Bukti pengeluaran {$expense->title} diperbarui.",
+                [],
+                ['receipt_path' => $expense->receipt_path],
+            );
+        }
+
         return redirect()->route('admin.expenses.index')
             ->with('success', 'Pengeluaran berhasil diperbarui.');
     }
 
-    public function destroy(Expense $expense): RedirectResponse
+    public function destroy(Request $request, Expense $expense): RedirectResponse
     {
+        abort_unless($request->user()->canAccessProperty($expense->property_id), 403);
+
         $snapshot = $this->expenseSnapshot($expense);
         $title = $expense->title;
 
@@ -135,6 +188,7 @@ class ExpenseController extends Controller
             'amount',
             'expense_date',
             'category',
+            'receipt_path',
         ]);
     }
 }

@@ -32,6 +32,33 @@
             @endif
         </form>
 
+        <x-ui.panel title="Impor & ekspor penghuni" eyebrow="Data">
+            <div class="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+                <div>
+                    <p class="text-sm leading-relaxed text-muted">
+                        Ekspor data penghuni beserta kontrak aktifnya, atau impor banyak penghuni sekaligus.
+                        Kolom impor: <span class="font-mono text-[11px]">nama, email, telepon, password, property_id/properti, nomor_kamar, tanggal_mulai, tanggal_selesai, jatuh_tempo, harga_sewa, status</span>.
+                        Email yang sudah terdaftar akan diperbarui tanpa mengganti password bila kolom password dikosongkan.
+                    </p>
+                    <div class="mt-3 flex flex-wrap gap-2">
+                        <x-ui.button :href="route('admin.tenants.export')" variant="ghost">
+                            <x-ui.icon name="download" /> Export CSV
+                        </x-ui.button>
+                        <x-ui.button :href="route('admin.tenants.import-template')" variant="ghost">
+                            <x-ui.icon name="file" /> Template CSV
+                        </x-ui.button>
+                    </div>
+                </div>
+                <form method="POST" action="{{ route('admin.tenants.import') }}" enctype="multipart/form-data" class="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                    @csrf
+                    <x-ui.field label="File CSV" for="tenants_import" hint="Maksimal 5 MB. Kontrak dibuat hanya bila kamar tersedia.">
+                        <input type="file" id="tenants_import" name="file" accept=".csv,text/csv" required class="field py-2">
+                    </x-ui.field>
+                    <x-ui.button type="submit">Impor penghuni</x-ui.button>
+                </form>
+            </div>
+        </x-ui.panel>
+
         <x-ui.panel flush>
             @if ($tenants->isEmpty())
                 <x-ui.empty message="Tidak ada penghuni yang cocok dengan filter." />

@@ -17,7 +17,7 @@ class ContractController extends Controller
 
         $contracts = $user->contracts()
             ->with('room.property')
-            ->orderByRaw("case when status = ? then 0 else 1 end", [Contract::STATUS_ACTIVE])
+            ->orderByRaw('case when status = ? then 0 else 1 end', [Contract::STATUS_ACTIVE])
             ->orderByDesc('start_date')
             ->get();
 

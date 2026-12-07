@@ -20,12 +20,14 @@ class RoomController extends Controller
 {
     public function all(Request $request): View
     {
-        $properties = Property::orderBy('name')->get();
+        $properties = Property::query()->visibleTo($request->user())->orderBy('name')->get();
         $selectedProperty = $request->integer('property_id');
         $search = trim((string) $request->string('search'));
         $status = $request->string('status')->toString();
+        $visiblePropertyIds = $request->user()->accessiblePropertyIds();
 
         $rooms = Room::with('property')
+            ->when($visiblePropertyIds !== null, fn ($query) => $query->whereIn('property_id', $visiblePropertyIds))
             ->when($selectedProperty, fn ($query) => $query->where('property_id', $selectedProperty))
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($inner) use ($search) {
@@ -69,7 +71,7 @@ class RoomController extends Controller
 
         return view('admin.rooms.index', [
             'property' => $property,
-            'properties' => Property::orderBy('name')->get(),
+            'properties' => Property::query()->visibleTo($request->user())->orderBy('name')->get(),
             'selectedProperty' => $property->id,
             'search' => $search,
             'status' => $status,
@@ -78,11 +80,11 @@ class RoomController extends Controller
         ]);
     }
 
-    public function createGlobal(): View
+    public function createGlobal(Request $request): View
     {
         return view('admin.rooms.create', [
             'property' => null,
-            'properties' => Property::orderBy('name')->get(),
+            'properties' => Property::query()->visibleTo($request->user())->orderBy('name')->get(),
             'facilities' => Room::FACILITY_OPTIONS,
             'statuses' => Room::STATUSES,
         ]);
@@ -92,7 +94,7 @@ class RoomController extends Controller
     {
         return view('admin.rooms.create', [
             'property' => $property,
-            'properties' => Property::orderBy('name')->get(),
+            'properties' => Property::query()->visibleTo(request()->user())->orderBy('name')->get(),
             'facilities' => Room::FACILITY_OPTIONS,
             'statuses' => Room::STATUSES,
         ]);
@@ -103,6 +105,8 @@ class RoomController extends Controller
         $data = $request->validated();
         $data['facilities'] = $data['facilities'] ?? [];
         $property = Property::findOrFail($data['property_id']);
+
+        abort_unless($request->user()->canAccessProperty($property), 403);
 
         if ($request->hasFile('photo')) {
             $data['photo_path'] = $request->file('photo')->store('rooms', 'public');
@@ -142,7 +146,7 @@ class RoomController extends Controller
         return view('admin.rooms.edit', [
             'property' => null,
             'room' => $room,
-            'properties' => Property::orderBy('name')->get(),
+            'properties' => Property::query()->visibleTo(request()->user())->orderBy('name')->get(),
             'facilities' => Room::FACILITY_OPTIONS,
             'statuses' => Room::STATUSES,
         ]);
@@ -155,7 +159,7 @@ class RoomController extends Controller
         return view('admin.rooms.edit', [
             'property' => $property,
             'room' => $room,
-            'properties' => Property::orderBy('name')->get(),
+            'properties' => Property::query()->visibleTo(request()->user())->orderBy('name')->get(),
             'facilities' => Room::FACILITY_OPTIONS,
             'statuses' => Room::STATUSES,
         ]);
@@ -166,6 +170,8 @@ class RoomController extends Controller
         if ($error = $this->roomStatusChangeError($room, $request->string('status')->toString())) {
             return back()->with('error', $error)->withInput();
         }
+
+        abort_unless($request->user()->canAccessProperty((int) $request->validated('property_id')), 403);
 
         $before = $this->roomSnapshot($room);
         $data = $this->prepareUpdateData($request, $room);

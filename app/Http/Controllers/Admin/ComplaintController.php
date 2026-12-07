@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateComplaintRequest;
+use App\Models\AuditLog;
 use App\Models\Complaint;
+use App\Services\AuditLogger;
 use App\Services\NotificationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,8 +18,10 @@ class ComplaintController extends Controller
     {
         $search = trim((string) $request->string('search'));
         $status = $request->string('status')->toString();
+        $visiblePropertyIds = $request->user()->accessiblePropertyIds();
 
         $complaints = Complaint::with('user', 'room.property')
+            ->when($visiblePropertyIds !== null, fn ($query) => $query->whereHas('room', fn ($roomQuery) => $roomQuery->whereIn('property_id', $visiblePropertyIds)))
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($inner) use ($search) {
                     $inner->where('title', 'like', "%{$search}%")
@@ -51,10 +55,23 @@ class ComplaintController extends Controller
 
     public function update(UpdateComplaintRequest $request, Complaint $complaint, NotificationService $notifications): RedirectResponse
     {
+        $before = AuditLogger::snapshot($complaint, ['status', 'admin_reply']);
+
         $complaint->update($request->validated());
 
         $statusChanged = $complaint->wasChanged('status');
         $replyChanged = $complaint->wasChanged('admin_reply') && filled($complaint->admin_reply);
+        $changes = AuditLogger::diff($before, AuditLogger::snapshot($complaint, ['status', 'admin_reply']));
+
+        if ($changes['new'] !== []) {
+            AuditLogger::record(
+                AuditLog::EVENT_COMPLAINT_UPDATED,
+                $complaint,
+                "Komplain \"{$complaint->title}\" diperbarui.",
+                $changes['old'],
+                $changes['new'],
+            );
+        }
 
         if ($statusChanged || $replyChanged) {
             $notifications->complaintReplied($complaint);
@@ -74,6 +91,14 @@ class ComplaintController extends Controller
             'user_id' => auth()->id(),
             'body' => trim($data['body']),
         ]);
+
+        AuditLogger::record(
+            AuditLog::EVENT_COMPLAINT_COMMENT_ADDED,
+            $complaint,
+            "Komentar ditambahkan pada komplain \"{$complaint->title}\".",
+            [],
+            ['comment_id' => $comment->id, 'body' => $comment->body],
+        );
 
         $notifications->complaintCommentAdded($complaint, $comment);
 

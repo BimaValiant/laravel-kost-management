@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#254EDB">
-    <meta name="description" content="Temukan kamar kost dan kontrakan modern siap huni dengan fasilitas lengkap, harga transparan, dan booking langsung via WhatsApp.">
-    <title>{{ config('app.name', 'Kos/Kontrakan') }} &mdash; Hunian Modern Siap Huni</title>
+    <meta name="description" content="{{ site_setting('seo.meta_description') }}">
+    <title>{{ site_setting('brand.name', config('app.name', 'Kos/Kontrakan')) }} &mdash; {{ site_setting('brand.tagline', 'Hunian Modern') }}</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -20,7 +20,7 @@
     $properties = $rooms->pluck('property')->unique('id')->values();
     $roomTypes = $rooms->pluck('type')->unique()->sort()->values();
     $startingPrice = $rooms->min('price_monthly');
-    $brandName = config('app.name', 'Kos/Kontrakan');
+    $brandName = site_setting('brand.name', config('app.name', 'Kos/Kontrakan'));
     $dashboardUrl = auth()->check()
         ? (auth()->user()->isAdmin() ? route('admin.dashboard') : route('tenant.dashboard'))
         : null;
@@ -426,10 +426,15 @@
                                 </div>
 
                                 <div class="flex flex-1 flex-col p-6 sm:p-7">
-                                    <h3 class="text-xl font-bold tracking-tight text-[#0F172A]">Kamar {{ $room->room_number }}</h3>
+                                    <h3 class="text-xl font-bold tracking-tight text-[#0F172A]">
+                                        <a href="{{ route('rooms.show', $room) }}" class="transition-colors hover:text-[#254EDB]">Kamar {{ $room->room_number }}</a>
+                                    </h3>
                                     <p class="mt-1.5 flex items-start gap-1.5 text-sm text-slate-500">
                                         <x-ui.icon name="map-pin" class="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-                                        <span>{{ $room->property->name }} &middot; {{ $room->property->address }}</span>
+                                        <span>
+                                            <a href="{{ route('properties.show', $room->property) }}" class="font-medium text-slate-600 transition-colors hover:text-[#254EDB]">{{ $room->property->name }}</a>
+                                            &middot; {{ $room->property->address }}
+                                        </span>
                                     </p>
 
                                     <div class="mt-5 flex flex-wrap gap-2">
@@ -460,6 +465,10 @@
                                                         <span class="text-xs font-medium text-slate-500">/ bulan</span>
                                                     </p>
                                                 </div>
+
+                                                <a href="{{ route('rooms.show', $room) }}" class="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50">
+                                                    Detail
+                                                </a>
 
                                                 <button
                                                     type="button"
@@ -586,79 +595,7 @@
                     </p>
                 </div>
 
-                <div class="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
-                    <figure class="group relative h-[420px] overflow-hidden rounded-2xl bg-slate-100">
-                        <img
-                            src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=900&q=80"
-                            alt="Foto Nadia Putri, penghuni kost"
-                            class="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-                            loading="lazy"
-                        >
-                        <div class="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-white via-white/90 to-transparent"></div>
-                        <figcaption class="relative flex h-full flex-col justify-end p-6">
-                            <div class="flex gap-0.5 text-[#254EDB]">
-                                @for ($i = 0; $i < 5; $i++)
-                                    <x-ui.icon name="star" class="h-4 w-4 fill-current" />
-                                @endfor
-                            </div>
-                            <blockquote class="mt-3 text-sm leading-relaxed text-slate-700">
-                                &ldquo;Kamar bersih, fasilitas lengkap, dan proses booking-nya cepat. Seminggu setelah survei saya sudah bisa langsung pindah.&rdquo;
-                            </blockquote>
-                            <div class="mt-4">
-                                <p class="text-sm font-bold text-[#254EDB]">Nadia Putri</p>
-                                <p class="mt-0.5 text-xs text-slate-500">Penghuni {{ $properties->first()->name ?? 'Kost Melati' }}</p>
-                            </div>
-                        </figcaption>
-                    </figure>
-
-                    <figure class="group relative h-[420px] overflow-hidden rounded-2xl bg-slate-100">
-                        <img
-                            src="https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=900&q=80"
-                            alt="Foto Rizky Pratama, penghuni kost"
-                            class="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-                            loading="lazy"
-                        >
-                        <div class="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-white via-white/90 to-transparent"></div>
-                        <figcaption class="relative flex h-full flex-col justify-end p-6">
-                            <div class="flex gap-0.5 text-[#254EDB]">
-                                @for ($i = 0; $i < 5; $i++)
-                                    <x-ui.icon name="star" class="h-4 w-4 fill-current" />
-                                @endfor
-                            </div>
-                            <blockquote class="mt-3 text-sm leading-relaxed text-slate-700">
-                                &ldquo;Pembayaran bulanan lewat portal sangat praktis. Tagihan jelas, tidak perlu tanya-tanya lagi ke pengelola.&rdquo;
-                            </blockquote>
-                            <div class="mt-4">
-                                <p class="text-sm font-bold text-[#254EDB]">Rizky Pratama</p>
-                                <p class="mt-0.5 text-xs text-slate-500">Penghuni {{ $properties->first()->name ?? 'Kost Melati' }}</p>
-                            </div>
-                        </figcaption>
-                    </figure>
-
-                    <figure class="group relative h-[420px] overflow-hidden rounded-2xl bg-slate-100">
-                        <img
-                            src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=900&q=80"
-                            alt="Foto Salsabila Rahma, penghuni kost"
-                            class="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-                            loading="lazy"
-                        >
-                        <div class="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-white via-white/90 to-transparent"></div>
-                        <figcaption class="relative flex h-full flex-col justify-end p-6">
-                            <div class="flex gap-0.5 text-[#254EDB]">
-                                @for ($i = 0; $i < 5; $i++)
-                                    <x-ui.icon name="star" class="h-4 w-4 fill-current" />
-                                @endfor
-                            </div>
-                            <blockquote class="mt-3 text-sm leading-relaxed text-slate-700">
-                                &ldquo;Lokasinya strategis dan keamanannya nyaman. Laporan kerusakan juga cepat ditindaklanjuti oleh tim.&rdquo;
-                            </blockquote>
-                            <div class="mt-4">
-                                <p class="text-sm font-bold text-[#254EDB]">Salsabila Rahma</p>
-                                <p class="mt-0.5 text-xs text-slate-500">Penghuni {{ $properties->first()->name ?? 'Kost Melati' }}</p>
-                            </div>
-                        </figcaption>
-                    </figure>
-                </div>
+                @include('public.partials.testimonials')
 
                 <div id="faq" class="mt-20 scroll-mt-24 sm:mt-24">
                     <div class="mx-auto max-w-3xl">
@@ -698,116 +635,7 @@
         </section>
     </main>
 
-    {{-- ============================================================
-         7. CTA + FOOTER (FULL WIDTH ROYAL BLUE)
-    ============================================================ --}}
-    <footer class="bg-[#254EDB] text-white">
-        <div class="relative overflow-hidden">
-            <div class="pointer-events-none absolute -right-24 -top-32 h-80 w-80 rounded-full bg-white/10 blur-2xl"></div>
-            <div class="pointer-events-none absolute -left-20 bottom-0 h-72 w-72 rounded-full bg-[#1E40AF]/40 blur-3xl"></div>
-
-            <div class="relative mx-auto max-w-4xl px-5 py-16 text-center sm:px-8 sm:py-20">
-                <p class="text-xs font-semibold uppercase tracking-[0.2em] text-white/70">Mulai Hunian Barumu</p>
-                <h2 class="mt-4 text-3xl font-bold tracking-tight text-white sm:text-4xl md:text-5xl">
-                    Siap Menemukan Kamar Impianmu?
-                </h2>
-                <p class="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-white/75 sm:text-base">
-                    Jelajahi kamar yang tersedia, pilih sesuai kebutuhan, dan hubungi pengelola langsung untuk menjadwalkan survei.
-                </p>
-                <a href="#kamar" class="mt-8 inline-flex items-center gap-2 rounded-lg bg-white px-6 py-3.5 text-sm font-semibold text-[#254EDB] shadow-lg shadow-slate-900/10 transition-colors hover:bg-slate-100">
-                    Lihat Kamar Tersedia
-                    <x-ui.icon name="arrow-right" class="h-4 w-4" />
-                </a>
-            </div>
-        </div>
-
-        <div class="border-t border-white/15">
-            <div class="mx-auto max-w-7xl px-5 py-14 sm:px-8">
-                <div class="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr]">
-                    <div>
-                        <a href="{{ route('home') }}" class="inline-flex items-center gap-2.5" aria-label="Beranda {{ $brandName }}">
-                            <span class="grid h-10 w-10 place-items-center rounded-xl bg-white/15 text-white ring-1 ring-white/20">
-                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="h-5 w-5" aria-hidden="true">
-                                    <path d="M3 10.5 12 3l9 7.5" />
-                                    <path d="M5.5 9.5V20a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.5" />
-                                    <path d="M10 21v-5.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V21" />
-                                </svg>
-                            </span>
-                            <span class="flex flex-col leading-none">
-                                <span class="text-sm font-bold tracking-tight text-white">{{ $brandName }}</span>
-                                <span class="mt-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/70">Hunian Modern</span>
-                            </span>
-                        </a>
-                        <p class="mt-5 max-w-xs text-sm leading-relaxed text-white/70">
-                            Hunian kost dan kontrakan modern yang bersih, aman, dan dikelola secara profesional untuk kenyamanan setiap penghuni.
-                        </p>
-                        <div class="mt-6 flex items-center gap-2.5">
-                            <a href="https://instagram.com" target="_blank" rel="noopener" aria-label="Instagram" class="grid h-9 w-9 place-items-center rounded-full border border-white/20 bg-white/10 text-white transition-colors hover:bg-white hover:text-[#254EDB]">
-                                <x-ui.icon name="instagram" class="h-4 w-4" />
-                            </a>
-                            <a href="https://facebook.com" target="_blank" rel="noopener" aria-label="Facebook" class="grid h-9 w-9 place-items-center rounded-full border border-white/20 bg-white/10 text-white transition-colors hover:bg-white hover:text-[#254EDB]">
-                                <x-ui.icon name="facebook" class="h-4 w-4" />
-                            </a>
-                            <a href="https://wa.me/{{ preg_replace('/\D+/', '', config('whatsapp.booking_number')) }}" target="_blank" rel="noopener" aria-label="WhatsApp" class="grid h-9 w-9 place-items-center rounded-full border border-white/20 bg-white/10 text-white transition-colors hover:bg-white hover:text-[#254EDB]">
-                                <x-ui.icon name="whatsapp" class="h-4 w-4" />
-                            </a>
-                        </div>
-                    </div>
-
-                    <div>
-                        <h3 class="text-xs font-semibold uppercase tracking-[0.18em] text-white/70">Navigasi</h3>
-                        <ul class="mt-5 space-y-3 text-sm">
-                            <li><a href="#beranda" class="text-white/80 transition-colors hover:text-white">Beranda</a></li>
-                            <li><a href="#kamar" class="text-white/80 transition-colors hover:text-white">Kamar</a></li>
-                            <li><a href="#keunggulan" class="text-white/80 transition-colors hover:text-white">Keunggulan</a></li>
-                            <li><a href="#faq" class="text-white/80 transition-colors hover:text-white">FAQ</a></li>
-                        </ul>
-                    </div>
-
-                    <div>
-                        <h3 class="text-xs font-semibold uppercase tracking-[0.18em] text-white/70">Layanan</h3>
-                        <ul class="mt-5 space-y-3 text-sm">
-                            <li><a href="#kamar" class="text-white/80 transition-colors hover:text-white">Katalog Kamar</a></li>
-                            <li><a href="{{ route('bookings.status') }}" class="text-white/80 transition-colors hover:text-white">Cek Status Booking</a></li>
-                            <li><a href="https://wa.me/{{ preg_replace('/\D+/', '', config('whatsapp.booking_number')) }}" target="_blank" rel="noopener" class="text-white/80 transition-colors hover:text-white">Booking via WhatsApp</a></li>
-                            <li><a href="{{ route('login') }}" class="text-white/80 transition-colors hover:text-white">Portal Penghuni</a></li>
-                            <li><a href="{{ route('login') }}" class="text-white/80 transition-colors hover:text-white">Pembayaran Online</a></li>
-                        </ul>
-                    </div>
-
-                    <div>
-                        <h3 class="text-xs font-semibold uppercase tracking-[0.18em] text-white/70">Kontak</h3>
-                        <ul class="mt-5 space-y-4 text-sm">
-                            <li class="flex items-start gap-3">
-                                <x-ui.icon name="map-pin" class="mt-0.5 h-4 w-4 shrink-0 text-white/70" />
-                                <span class="text-white/80">{{ $properties->first()->address ?? 'Jl. Melati No. 12, Bandung, Jawa Barat' }}</span>
-                            </li>
-                            <li class="flex items-center gap-3">
-                                <x-ui.icon name="phone" class="h-4 w-4 shrink-0 text-white/70" />
-                                <a href="https://wa.me/{{ preg_replace('/\D+/', '', config('whatsapp.booking_number')) }}" target="_blank" rel="noopener" class="text-white/80 transition-colors hover:text-white">+{{ config('whatsapp.booking_number') }}</a>
-                            </li>
-                            <li class="flex items-center gap-3">
-                                <x-ui.icon name="mail" class="h-4 w-4 shrink-0 text-white/70" />
-                                <a href="mailto:halo@hunianmodern.id" class="text-white/80 transition-colors hover:text-white">halo@hunianmodern.id</a>
-                            </li>
-                            <li class="flex items-center gap-3">
-                                <x-ui.icon name="clock" class="h-4 w-4 shrink-0 text-white/70" />
-                                <span class="text-white/80">Senin &ndash; Minggu, 24 Jam</span>
-                            </li>
-                        </ul>   
-                    </div>
-                </div>
-
-                <div class="mt-12 flex flex-col gap-3 border-t border-white/15 pt-6 text-xs text-white/70 sm:flex-row sm:items-center sm:justify-between">
-                    <p>&copy; {{ now()->year }} {{ $brandName }}. Seluruh hak cipta dilindungi.</p>
-                    <div class="flex items-center gap-5">
-                        <a href="#" class="transition-colors hover:text-white">Kebijakan Privasi</a>
-                        <a href="#" class="transition-colors hover:text-white">Syarat &amp; Ketentuan</a>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </footer>
+    @include('public.partials.footer')
     {{-- Modal Pengajuan Booking Online --}}
     @if (session('booking_success'))
         <div class="fixed bottom-5 right-5 z-50 max-w-md rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm font-medium text-emerald-900 shadow-lg" role="status">

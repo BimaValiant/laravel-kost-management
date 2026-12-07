@@ -47,15 +47,28 @@ Seeder juga membuat 1 properti ("Kost Melati") dan 5 kamar dengan status `occupi
 
 ## Autentikasi & role
 
-- `users.role`: enum `admin` / `tenant` (default `tenant`).
-- Middleware `role` (alias untuk `App\Http\Middleware\EnsureUserHasRole`), contoh: `->middleware('role:admin')`.
+- `users.role`: `admin`, `owner`, `staff`, atau `tenant` (default `tenant`).
+- **Admin** memiliki akses penuh ke seluruh properti dan satu-satunya role yang dapat mengelola akun pengelola, sistem, dan audit log.
+- **Owner** dapat membuka area admin tetapi **hanya melihat** data properti yang ditugaskan (read-only).
+- **Staff** dapat mengelola operasional (kamar, kontrak, tagihan, pengeluaran, komplain, impor/ekspor) pada properti yang ditugaskan.
+- Penugasan properti disimpan pada tabel pivot `property_user` dan diatur dari menu **Pengguna & akses**.
+- Middleware `role` (alias `App\Http\Middleware\EnsureUserHasRole`), `property.access` (alias `EnsurePropertyAccess`), dan `two-factor` (alias `EnsureTwoFactorAuthenticated`) melindungi area admin.
 - Setelah login, pengguna diarahkan ke `/admin/dashboard` atau `/tenant/dashboard` sesuai role; `/dashboard` juga melakukan redirect yang sama.
 - Pendaftaran baru otomatis berrole `tenant`.
 - Akun penghuni yang masih memiliki kontrak aktif atau riwayat kontrak tidak dapat dihapus (termasuk melalui profil sendiri) agar data kontrak dan tagihan tidak ikut terhapus.
+- Administrasi wajib mengaktifkan **2FA TOTP** (Google Authenticator/Authy/dll.) sebelum dapat memakai area admin. Owner/staff dapat mengaktifkannya dari menu **Keamanan**. Kode pemulihan dibuat sekali dan dapat dibuat ulang dengan konfirmasi password.
 
 ## Halaman Publik
 
-`/` menampilkan katalog kamar berstatus `available` (nama properti, tipe, harga, dan fasilitas). Tombol **Booking via WhatsApp** mengarah ke `https://wa.me/<nomor>?text=...`; nomor diatur lewat `WHATSAPP_BOOKING_NUMBER` di `.env`.
+`/` menampilkan katalog kamar berstatus `available` (nama properti, tipe, harga, dan fasilitas). Tombol **Booking via WhatsApp** mengarah ke `https://wa.me/<nomor>?text=...`; nomor diambil dari pengaturan situs (fallback ke `WHATSAPP_BOOKING_NUMBER` di `.env`).
+
+Halaman publik lain:
+
+- `/kamar/{room}` — detail kamar: galeri foto, fasilitas, info properti, form pengajuan booking, dan kamar lain yang tersedia.
+- `/properti/{property}` — detail properti beserta daftar kamar dan status ketersediaannya.
+- `/halaman/{slug}` — halaman legal/informasi (mis. `kebijakan-privasi`, `syarat-ketentuan`, `tentang-kami`).
+
+Konten **testimoni**, **kontak**, **sosial media**, dan **halaman legal** tidak di-hardcode. Semuanya dikelola dari database melalui menu admin dan nilai awalnya didefinisikan di `config/site.php`; jalankan `php artisan db:seed --class=SiteContentSeeder` untuk mengisi konten contoh.
 
 Form **Ajukan Booking** di katalog membuat pengajuan `pending`, mengunci kamar menjadi `booked`, dan memberi kode booking unik (contoh `BK-AB12CD34EF`). Pengajuan dapat dicek atau dibatalkan calon penghuni melalui `/booking/status` menggunakan kode booking + email. Booking `pending` dan `approved` kedaluwarsa otomatis lewat scheduler:
 
@@ -66,20 +79,29 @@ Saat booking diajukan, disetujui, ditolak, dibatalkan, atau kedaluwarsa, aplikas
 
 ## Modul Admin
 
-Seluruh halaman admin berada di prefix `/admin` dan dilindungi middleware `auth`, `verified`, dan `role:admin`.
+Seluruh halaman admin berada di prefix `/admin` dan dilindungi middleware `auth`, `verified`, `role:admin,owner,staff`, `property.access`, dan `two-factor`.
 
 | Fitur | Halaman / rute |
 | --- | --- |
 | Dashboard | `/admin/dashboard` — ringkasan kamar terisi/kosong, pemasukan & pengeluaran bulan berjalan, laba bersih, dan daftar tagihan jatuh tempo/menunggak |
-| Properti | `/admin/properties` — CRUD properti |
+| Properti | `/admin/properties` — CRUD properti (tambah/hapus hanya admin) |
 | Kamar | `/admin/properties/{property}/rooms` — CRUD kamar, harga sewa, fasilitas, dan status (tersedia cepat lewat dropdown) |
+| Impor/ekspor kamar | `/admin/rooms/import`, `/admin/rooms/export`, `/admin/rooms/import-template` — CSV kompatibel Excel |
 | Penghuni | `/admin/tenants` — daftar penghuni |
+| Impor/ekspor penghuni | `/admin/tenants/import`, `/admin/tenants/export`, `/admin/tenants/import-template` — akun + kontrak aktif sekaligus |
 | Kontrak | `/admin/contracts` — daftar, tambah, edit, akhiri kontrak, ubah harga sewa, dan lihat riwayat perubahan harga |
 | Booking | `/admin/bookings` — tinjau pengajuan, setujui/tolak/batalkan, dan konversi booking menjadi kontrak |
 | Tagihan | `/admin/invoices` — generate tagihan bulanan, catat pembayaran sebagian, batalkan/void, cek pembayaran Midtrans, unduh PDF, dan kirim email |
-| Pengeluaran | `/admin/expenses` — CRUD pengeluaran per properti |
+| Pengeluaran | `/admin/expenses` — CRUD pengeluaran per properti dengan unggah bukti/nota |
 | Komplain | `/admin/complaints` — lihat laporan penghuni, ubah status (`pending` → `in_progress` → `resolved`), dan beri tanggapan |
-| Laporan | `/admin/reports` — arus kas bulanan + export CSV |
+| Laporan | `/admin/reports` — okupansi, pendapatan, piutang, pengeluaran, dan laba per properti + export CSV |
+| Testimoni | `/admin/testimonials` — CRUD testimoni penghuni beserta foto, rating, status tampil, dan urutan (khusus admin) |
+| Halaman | `/admin/pages` — CRUD halaman legal/informasi beserta slug, status terbit, dan tautan footer (khusus admin) |
+| Pengaturan situs | `/admin/settings` — nama brand, tagline, kontak, dan sosial media yang tampil di halaman publik (khusus admin) |
+| Pengguna & akses | `/admin/users` — buat owner/staff dan atur properti yang boleh diakses (khusus admin) |
+| Keamanan | `/admin/two-factor/setup` — aktifkan 2FA, buat ulang kode pemulihan, nonaktifkan |
+| Sistem | `/admin/system` — heartbeat scheduler & queue, job gagal, jadwal otomatis, dan backup database (khusus admin) |
+| Audit | `/admin/audit-logs` — seluruh aktivitas CRUD, keamanan, impor/ekspor, dan sistem (khusus admin) |
 
 Catatan perilaku:
 
@@ -93,8 +115,10 @@ Catatan perilaku:
 - Harga sewa kontrak disimpan di `monthly_rent` (disinkronkan dengan `rent_amount` untuk kompatibilitas). Setiap perubahan harga dicatat di `contract_price_histories` beserta alasan dan tanggal efektif.
 - Mengakhiri kontrak mengembalikan kamar ke status `available` (jika tidak ada kontrak aktif lain pada kamar tersebut).
 - Export CSV menggunakan UTF-8 BOM agar terbaca benar di Excel.
+- Impor/ekspor memakai CSV (bisa dibuka/diedit di Excel atau LibreOffice). Setiap impor/ekspor dicatat di audit log. Impor kamar memperbarui baris dengan nomor kamar yang sama; impor penghuni membuat akun `tenant` dan kontrak aktif bila kamar tersedia.
+- Bukti/nota pengeluaran menerima JPG, PNG, WEBP, atau PDF (maks. 4 MB).
 
-Foto KTP dan foto komplain disimpan di disk privat `storage/app/private` dan **tidak** diekspos lewat `/storage/...`. File hanya bisa dibuka melalui rute `/files/{ktp|complaints}/{filename}` oleh admin atau pemilik file (middleware `auth`, `verified`). `php artisan storage:link` tidak diperlukan untuk kedua jenis upload ini.
+Foto KTP, foto komplain, dan bukti pengeluaran disimpan di disk privat `storage/app/private` dan **tidak** diekspos lewat `/storage/...`. File hanya bisa dibuka melalui rute `/files/{ktp|complaints|expenses}/{filename}` oleh admin, owner/staff yang ditugaskan pada properti terkait, atau pemilik file (middleware `auth`, `verified`). `php artisan storage:link` tidak diperlukan untuk jenis upload ini.
 
 Jalankan seluruh pengujian dengan:
 
@@ -184,13 +208,13 @@ Nomor tujuan diambil dari `users.phone` (kolom baru saat mendaftarkan penghuni),
    Akun pengguna mengimplementasikan `MustVerifyEmail` dan seluruh rute terotentikasi memakai middleware `verified`. Di server produksi, ubah `MAIL_MAILER=log` menjadi `smtp` dan isi kredensial SMTP (`MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`).
 
 2. **Scheduler (Cron)**
-   Tambahkan cron job berikut di server agar jadwal otomatis (`contracts:expire` harian pukul 00:01, `invoices:mark-overdue` harian pukul 00:05, `invoices:generate` tanggal 1 pukul 00:10, `invoices:remind` harian pukul 08:00, rekonsiliasi Midtrans tiap jam dan harian pukul 00:15) berjalan:
+   Tambahkan cron job berikut di server agar jadwal otomatis (`contracts:expire` harian pukul 00:01, `bookings:expire` tiap jam, `invoices:mark-overdue` harian pukul 00:05, `invoices:generate` tanggal 1 pukul 00:10, `invoices:remind` harian pukul 08:00, rekonsiliasi Midtrans tiap jam dan harian pukul 00:15, backup database harian pukul 02:00, serta heartbeat sistem tiap menit) berjalan:
 
    ```cron
    * * * * * cd /path/to/webkosan && php artisan schedule:run >> /dev/null 2>&1
    ```
 
-   Untuk memeriksa daftar jadwal aktif, jalankan `php artisan schedule:list`.
+   Untuk memeriksa daftar jadwal aktif, jalankan `php artisan schedule:list`. Status heartbeat scheduler, queue, dan backup terakhir dapat dilihat di `/admin/system`.
 
 3. **Queue Worker**
    Karena `QUEUE_CONNECTION=database`, jalankan worker secara persisten (misalnya lewat Supervisor):
@@ -199,15 +223,27 @@ Nomor tujuan diambil dari `users.phone` (kolom baru saat mendaftarkan penghuni),
    php artisan queue:work --tries=3 --timeout=60
    ```
 
-   Pengiriman WhatsApp (`App\Jobs\SendWhatsAppMessage`) dan notifikasi in-app (`App\Notifications\AppNotification` mengimplementasikan `ShouldQueue`) dijalankan lewat queue. Tanpa worker, pesan hanya menumpuk di tabel `jobs` dan tidak pernah terkirim. Setelah deploy atau perubahan kode, jalankan `php artisan queue:restart` agar worker memuat kode terbaru. Job yang gagal setelah 3 percobaan dicatat di tabel `failed_jobs` dan dapat diperiksa dengan `php artisan queue:failed`.
+   Pengiriman WhatsApp (`App\Jobs\SendWhatsAppMessage`), email notifikasi tagihan/komplain/kontrak (`App\Notifications\AppNotification` mengimplementasikan `ShouldQueue` dan memakai channel `mail` + `database`), serta heartbeat queue (`App\Jobs\QueueHeartbeatJob`) dijalankan lewat queue. Tanpa worker, pesan hanya menumpuk di tabel `jobs` dan tidak pernah terkirim. Setelah deploy atau perubahan kode, jalankan `php artisan queue:restart` agar worker memuat kode terbaru. Job yang gagal setelah 3 percobaan dicatat di tabel `failed_jobs`, dapat diperiksa dengan `php artisan queue:failed`, dan dijalankan ulang dari `/admin/system`.
+
+4. **Backup Database**
+   Backup otomatis berjalan setiap hari pukul 02:00 dan dapat dijalankan manual dari `/admin/system` atau:
+
+   ```bash
+   php artisan system:backup
+   ```
+
+   Backup disimpan di `storage/app/private/backups` dan dipertahankan selama `BACKUP_KEEP_DAYS` hari (default 14). Driver SQLite menyalin file database; MySQL/MariaDB memakai `mysqldump`; PostgreSQL memakai `pg_dump`. Pastikan binary tersebut tersedia di server.
+
+5. **2FA Administrator**
+   Secara default administrator wajib mengaktifkan 2FA saat pertama kali membuka area admin. Set `TWO_FACTOR_ENFORCE_ADMIN=false` hanya bila kebijakan keamanan Anda mengizinkan admin tanpa 2FA.
 
 ## Struktur utama
 
 | Bagian | Lokasi |
 | --- | --- |
 | Migration | `database/migrations/` |
-| Seeder | `database/seeders/UserSeeder.php`, `PropertySeeder.php` |
-| Model & relasi | `app/Models/` (`User`, `Property`, `Room`, `Contract`, `ContractPriceHistory`, `Invoice`, `Payment`, `Complaint`, `Expense`) |
+| Seeder | `database/seeders/UserSeeder.php`, `PropertySeeder.php`, `SiteContentSeeder.php` |
+| Model & relasi | `app/Models/` (`User`, `Property`, `Room`, `Contract`, `ContractPriceHistory`, `Invoice`, `Payment`, `Complaint`, `Expense`, `Testimonial`, `Page`, `SiteSetting`) |
 | Middleware role | `app/Http/Middleware/EnsureUserHasRole.php` |
 | Route | `routes/web.php` |
 | Dashboard & portal | `resources/views/dashboards/`, `resources/views/tenant/` |

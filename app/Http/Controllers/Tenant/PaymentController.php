@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Payment;
 use App\Services\PaymentHistoryPdfService;
 use Illuminate\Http\Response;
+use Illuminate\Support\Collection;
 use Illuminate\View\View;
 
 class PaymentController extends Controller
@@ -30,7 +31,7 @@ class PaymentController extends Controller
     }
 
     /**
-     * @return \Illuminate\Support\Collection<int, Payment>
+     * @return Collection<int, Payment>
      */
     private function payments()
     {

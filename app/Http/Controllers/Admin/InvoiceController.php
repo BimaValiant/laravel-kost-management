@@ -31,9 +31,11 @@ class InvoiceController extends Controller
         $month = parse_month($request->string('month')->toString());
         $status = $request->string('status')->toString();
         $search = trim((string) $request->string('search'));
+        $visiblePropertyIds = $request->user()->accessiblePropertyIds();
 
         $baseQuery = Invoice::with(['contract.user', 'contract.room'])
             ->whereDate('billing_month', $month->toDateString())
+            ->when($visiblePropertyIds !== null, fn ($query) => $query->whereHas('contract.room', fn ($roomQuery) => $roomQuery->whereIn('property_id', $visiblePropertyIds)))
             ->when(in_array($status, Invoice::STATUSES, true), fn ($query) => $query->where('status', $status))
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($inner) use ($search) {
@@ -62,7 +64,7 @@ class InvoiceController extends Controller
     public function generate(GenerateInvoiceRequest $request, InvoiceGenerator $generator): RedirectResponse
     {
         $month = $request->validated('month');
-        $result = $generator->generate($month);
+        $result = $generator->generate($month, $request->user()->accessiblePropertyIds());
 
         AuditLogger::record(
             AuditLog::EVENT_INVOICE_GENERATED,

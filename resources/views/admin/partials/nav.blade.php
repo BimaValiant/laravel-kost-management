@@ -10,8 +10,18 @@
         ['label' => 'Tagihan', 'route' => 'admin.invoices.index', 'pattern' => 'admin.invoices.*'],
         ['label' => 'Pengeluaran', 'route' => 'admin.expenses.index', 'pattern' => 'admin.expenses.*'],
         ['label' => 'Laporan', 'route' => 'admin.reports.index', 'pattern' => 'admin.reports.*'],
-        ['label' => 'Audit', 'route' => 'admin.audit-logs.index', 'pattern' => 'admin.audit-logs.*'],
     ];
+
+    if (auth()->user()?->isAdmin()) {
+        $links[] = ['label' => 'Testimoni', 'route' => 'admin.testimonials.index', 'pattern' => 'admin.testimonials.*'];
+        $links[] = ['label' => 'Halaman', 'route' => 'admin.pages.index', 'pattern' => 'admin.pages.*'];
+        $links[] = ['label' => 'Pengaturan', 'route' => 'admin.settings.edit', 'pattern' => 'admin.settings.*'];
+        $links[] = ['label' => 'Audit', 'route' => 'admin.audit-logs.index', 'pattern' => 'admin.audit-logs.*'];
+        $links[] = ['label' => 'Pengguna', 'route' => 'admin.users.index', 'pattern' => 'admin.users.*'];
+        $links[] = ['label' => 'Sistem', 'route' => 'admin.system.index', 'pattern' => 'admin.system.*'];
+    }
+
+    $links[] = ['label' => 'Keamanan', 'route' => 'admin.two-factor.setup', 'pattern' => 'admin.two-factor.*'];
 @endphp
 
 <nav class="no-scrollbar -mx-4 mb-7 flex gap-1 overflow-x-auto border-b border-slate-200 px-4 sm:mx-0 sm:px-0" aria-label="Navigasi admin">

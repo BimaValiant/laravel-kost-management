@@ -4,19 +4,22 @@ namespace App\Http\Controllers;
 
 use App\Models\Complaint;
 use App\Models\Contract;
+use App\Models\Expense;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PrivateFileController extends Controller
 {
     /**
-     * Serve KTP and complaint photos from the private disk.
-     * Only an admin or the file owner is allowed to view them.
+     * Serve private uploads from the local disk. Only administrators, staff or
+     * owners assigned to the related property, and the file owner may view them.
      */
     public function show(string $type, string $filename): StreamedResponse
     {
-        if (! in_array($type, ['ktp', 'complaints'], true)
-            || ! preg_match('/^[A-Za-z0-9_.-]+\.(jpe?g|png|webp)$/i', $filename)) {
+        $allowedExtensions = $type === 'expenses' ? 'pdf|jpe?g|png|webp' : 'jpe?g|png|webp';
+
+        if (! in_array($type, ['ktp', 'complaints', 'expenses'], true)
+            || ! preg_match('/^[A-Za-z0-9_.-]+\.('.$allowedExtensions.')$/i', $filename)) {
             abort(404);
         }
 
@@ -28,12 +31,35 @@ class PrivateFileController extends Controller
 
         $user = auth()->user();
 
-        if (! $user->isAdmin()) {
-            $isOwner = $type === 'ktp'
-                ? Contract::where('ktp_photo_path', $path)->where('user_id', $user->id)->exists()
-                : Complaint::where('photo_path', $path)->where('user_id', $user->id)->exists();
+        abort_unless($user !== null, 403);
 
-            abort_unless($isOwner, 403, 'Anda tidak memiliki akses ke halaman ini.');
+        if (! $user->isAdmin()) {
+            $authorized = match ($type) {
+                'ktp' => Contract::where('ktp_photo_path', $path)
+                    ->where(function ($query) use ($user) {
+                        $query->where('user_id', $user->id);
+
+                        if ($user->canAccessAdmin()) {
+                            $query->orWhereHas('room', fn ($roomQuery) => $roomQuery->whereIn('property_id', $user->accessiblePropertyIds() ?? []));
+                        }
+                    })
+                    ->exists(),
+                'complaints' => Complaint::where('photo_path', $path)
+                    ->where(function ($query) use ($user) {
+                        $query->where('user_id', $user->id);
+
+                        if ($user->canAccessAdmin()) {
+                            $query->orWhereHas('room', fn ($roomQuery) => $roomQuery->whereIn('property_id', $user->accessiblePropertyIds() ?? []));
+                        }
+                    })
+                    ->exists(),
+                'expenses' => ($expense = Expense::where('receipt_path', $path)->first()) !== null
+                    && $user->canAccessAdmin()
+                    && $user->canAccessProperty($expense->property_id),
+                default => false,
+            };
+
+            abort_unless($authorized, 403, 'Anda tidak memiliki akses ke file ini.');
         }
 
         return Storage::disk('local')->response($path, $filename);

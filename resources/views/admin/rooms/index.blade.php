@@ -60,6 +60,33 @@
             @endif
         </form>
 
+        <x-ui.panel title="Impor & ekspor kamar" eyebrow="Data" class="!p-0">
+            <div class="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+                <div>
+                    <p class="text-sm leading-relaxed text-muted">
+                        Unduh seluruh kamar ke CSV atau impor banyak kamar sekaligus.
+                        Impor memakai kolom <span class="font-mono text-[11px]">property_id/properti, nomor_kamar, tipe, harga_bulanan, fasilitas, status</span>.
+                        Baris dengan nomor kamar yang sama akan diperbarui.
+                    </p>
+                    <div class="mt-3 flex flex-wrap gap-2">
+                        <x-ui.button :href="route('admin.rooms.export', ['property_id' => $property?->id ?? ($selectedProperty ?: null)])" variant="ghost">
+                            <x-ui.icon name="download" /> Export CSV
+                        </x-ui.button>
+                        <x-ui.button :href="route('admin.rooms.import-template')" variant="ghost">
+                            <x-ui.icon name="file" /> Template CSV
+                        </x-ui.button>
+                    </div>
+                </div>
+                <form method="POST" action="{{ route('admin.rooms.import') }}" enctype="multipart/form-data" class="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                    @csrf
+                    <x-ui.field label="File CSV" for="rooms_import" hint="Maksimal 5 MB.">
+                        <input type="file" id="rooms_import" name="file" accept=".csv,text/csv" required class="field py-2">
+                    </x-ui.field>
+                    <x-ui.button type="submit">Impor kamar</x-ui.button>
+                </form>
+            </div>
+        </x-ui.panel>
+
         <x-ui.panel flush>
             @if ($rooms->isEmpty())
                 <x-ui.empty :message="$property ? 'Belum ada kamar pada properti ini. Tambahkan kamar pertama untuk mulai mengelola hunian.' : 'Belum ada kamar. Tambahkan kamar pertama dari properti yang tersedia.'" />

@@ -7,26 +7,41 @@ use App\Http\Controllers\Admin\ContractController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\ExpenseController;
 use App\Http\Controllers\Admin\InvoiceController;
+use App\Http\Controllers\Admin\PageController as AdminPageController;
 use App\Http\Controllers\Admin\PropertyController;
 use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\RoomController;
+use App\Http\Controllers\Admin\RoomDataController;
+use App\Http\Controllers\Admin\SiteSettingController;
+use App\Http\Controllers\Admin\SystemMonitorController;
 use App\Http\Controllers\Admin\TenantController;
+use App\Http\Controllers\Admin\TenantDataController;
 use App\Http\Controllers\Admin\TenantRequestController as AdminTenantRequestController;
+use App\Http\Controllers\Admin\TestimonialController;
+use App\Http\Controllers\Admin\TwoFactorController;
+use App\Http\Controllers\Admin\UserController as AdminUserController;
+use App\Http\Controllers\Auth\TwoFactorChallengeController;
 use App\Http\Controllers\BookingController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\MidtransWebhookController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\PageController;
 use App\Http\Controllers\PrivateFileController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\PropertyPageController;
+use App\Http\Controllers\RoomPageController;
 use App\Http\Controllers\Tenant\ComplaintController as TenantComplaintController;
 use App\Http\Controllers\Tenant\ContractController as TenantContractController;
 use App\Http\Controllers\Tenant\DashboardController as TenantDashboardController;
 use App\Http\Controllers\Tenant\InvoiceController as TenantInvoiceController;
 use App\Http\Controllers\Tenant\PaymentController as TenantPaymentController;
-use App\Http\Controllers\Tenant\TenantRequestController as TenantRequestController;
+use App\Http\Controllers\Tenant\TenantRequestController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [HomeController::class, 'index'])->name('home');
+Route::get('/kamar/{room}', [RoomPageController::class, 'show'])->name('rooms.show');
+Route::get('/properti/{property}', [PropertyPageController::class, 'show'])->name('properties.show');
+Route::get('/halaman/{page}', [PageController::class, 'show'])->name('pages.show');
 Route::post('/bookings', [BookingController::class, 'store'])
     ->middleware('throttle:10,1')
     ->name('bookings.store');
@@ -42,16 +57,23 @@ Route::post('/midtrans/webhook', [MidtransWebhookController::class, 'handle'])
     ->middleware('throttle:midtrans-webhook')
     ->name('midtrans.webhook');
 
+Route::get('/two-factor/challenge', [TwoFactorChallengeController::class, 'create'])
+    ->middleware('throttle:30,1')
+    ->name('two-factor.challenge');
+Route::post('/two-factor/challenge', [TwoFactorChallengeController::class, 'store'])
+    ->middleware('throttle:10,1')
+    ->name('two-factor.challenge.store');
+
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', function () {
-        return auth()->user()->isAdmin()
+        return auth()->user()->canAccessAdmin()
             ? redirect()->route('admin.dashboard')
             : redirect()->route('tenant.dashboard');
     })->name('dashboard');
 
-    // Private uploads: only admins and the file owner can open them.
+    // Private uploads: only admins, assigned staff/owners and the file owner can open them.
     Route::get('/files/{type}/{filename}', [PrivateFileController::class, 'show'])
-        ->whereIn('type', ['ktp', 'complaints'])
+        ->whereIn('type', ['ktp', 'complaints', 'expenses'])
         ->where('filename', '[A-Za-z0-9_.-]+')
         ->name('files.show');
 
@@ -60,7 +82,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('notifications/{notification}', [NotificationController::class, 'open'])->name('notifications.open');
     Route::post('notifications/{notification}/read', [NotificationController::class, 'markAsRead'])->name('notifications.read');
 
-    Route::prefix('admin')->name('admin.')->middleware('role:admin')->group(function () {
+    Route::prefix('admin')->name('admin.')->middleware('role:admin,owner,staff')->group(function () {
+        Route::get('two-factor/setup', [TwoFactorController::class, 'setup'])->name('two-factor.setup');
+        Route::post('two-factor/confirm', [TwoFactorController::class, 'confirm'])->name('two-factor.confirm');
+        Route::delete('two-factor', [TwoFactorController::class, 'disable'])->name('two-factor.disable');
+        Route::post('two-factor/recovery-codes', [TwoFactorController::class, 'regenerateRecoveryCodes'])->name('two-factor.recovery-codes');
+    });
+
+    Route::prefix('admin')->name('admin.')->middleware(['role:admin,owner,staff', 'property.access', 'two-factor'])->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
         Route::resource('properties', PropertyController::class)->except(['show']);
@@ -68,16 +97,31 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('rooms', [RoomController::class, 'all'])->name('rooms.index');
         Route::get('rooms/create', [RoomController::class, 'createGlobal'])->name('rooms.create');
         Route::post('rooms', [RoomController::class, 'storeGlobal'])->name('rooms.store');
+        Route::get('rooms/export', [RoomDataController::class, 'export'])->name('rooms.export');
+        Route::get('rooms/import-template', [RoomDataController::class, 'template'])->name('rooms.import-template');
+        Route::post('rooms/import', [RoomDataController::class, 'import'])->name('rooms.import');
         Route::get('rooms/{room}/edit', [RoomController::class, 'editGlobal'])->name('rooms.edit');
         Route::put('rooms/{room}', [RoomController::class, 'updateGlobal'])->name('rooms.update');
         Route::delete('rooms/{room}', [RoomController::class, 'destroyGlobal'])->name('rooms.destroy');
         Route::patch('rooms/{room}/status', [RoomController::class, 'updateStatus'])->name('rooms.status');
 
         Route::get('tenants', [TenantController::class, 'index'])->name('tenants.index');
+        Route::get('tenants/export', [TenantDataController::class, 'export'])->name('tenants.export');
+        Route::get('tenants/import-template', [TenantDataController::class, 'template'])->name('tenants.import-template');
+        Route::post('tenants/import', [TenantDataController::class, 'import'])->name('tenants.import');
         Route::get('tenants/{tenant}', [TenantController::class, 'show'])->name('tenants.show');
         Route::get('tenants/{tenant}/edit', [TenantController::class, 'edit'])->name('tenants.edit');
         Route::put('tenants/{tenant}', [TenantController::class, 'update'])->name('tenants.update');
         Route::delete('tenants/{tenant}', [TenantController::class, 'destroy'])->name('tenants.destroy');
+
+        Route::get('users', [AdminUserController::class, 'index'])->middleware('role:admin')->name('users.index');
+        Route::post('users', [AdminUserController::class, 'store'])->middleware('role:admin')->name('users.store');
+        Route::put('users/{user}', [AdminUserController::class, 'update'])->middleware('role:admin')->name('users.update');
+
+        Route::get('system', [SystemMonitorController::class, 'index'])->middleware('role:admin')->name('system.index');
+        Route::post('system/backup', [SystemMonitorController::class, 'backup'])->middleware('role:admin')->name('system.backup');
+        Route::post('system/queue-heartbeat', [SystemMonitorController::class, 'queueHeartbeat'])->middleware('role:admin')->name('system.queue-heartbeat');
+        Route::post('system/retry-failed', [SystemMonitorController::class, 'retryFailed'])->middleware('role:admin')->name('system.retry-failed');
 
         Route::get('requests', [AdminTenantRequestController::class, 'index'])->name('requests.index');
         Route::patch('requests/{tenantRequest}', [AdminTenantRequestController::class, 'update'])->name('requests.update');
@@ -105,7 +149,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('invoices/{invoice}/check-payment', [InvoiceController::class, 'checkPayment'])->name('invoices.check-payment');
         Route::post('invoices/{invoice}/email', [InvoiceController::class, 'email'])->name('invoices.email');
 
-        Route::get('audit-logs', [AuditLogController::class, 'index'])->name('audit-logs.index');
+        Route::get('audit-logs', [AuditLogController::class, 'index'])->middleware('role:admin')->name('audit-logs.index');
 
         Route::get('complaints', [AdminComplaintController::class, 'index'])->name('complaints.index');
         Route::get('complaints/{complaint}/edit', [AdminComplaintController::class, 'edit'])->name('complaints.edit');
@@ -116,6 +160,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::get('reports', [ReportController::class, 'index'])->name('reports.index');
         Route::get('reports/export', [ReportController::class, 'export'])->name('reports.export');
+
+        Route::middleware('role:admin')->group(function () {
+            Route::get('settings', [SiteSettingController::class, 'edit'])->name('settings.edit');
+            Route::put('settings', [SiteSettingController::class, 'update'])->name('settings.update');
+
+            Route::resource('testimonials', TestimonialController::class)->except(['show']);
+            Route::resource('pages', AdminPageController::class)->except(['show']);
+        });
     });
 
     Route::prefix('tenant')->name('tenant.')->middleware('role:tenant')->group(function () {

@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 class AppNotification extends Notification implements ShouldQueue
@@ -27,6 +28,8 @@ class AppNotification extends Notification implements ShouldQueue
         public readonly string $icon = 'bell',
         public readonly string $tone = 'info',
         public readonly array $meta = [],
+        public readonly bool $mail = false,
+        public readonly ?string $mailSubject = null,
     ) {}
 
     /**
@@ -34,7 +37,27 @@ class AppNotification extends Notification implements ShouldQueue
      */
     public function via(object $notifiable): array
     {
-        return ['database'];
+        $channels = ['database'];
+
+        if ($this->mail && filled($notifiable->email ?? null)) {
+            $channels[] = 'mail';
+        }
+
+        return $channels;
+    }
+
+    public function toMail(object $notifiable): MailMessage
+    {
+        $mail = (new MailMessage)
+            ->subject($this->mailSubject ?: $this->title)
+            ->greeting('Halo '.($notifiable->name ?? 'Pengguna').',')
+            ->line($this->message);
+
+        if ($this->url) {
+            $mail->action('Buka di aplikasi', $this->url);
+        }
+
+        return $mail->salutation('Salam, '.config('app.name'));
     }
 
     /**

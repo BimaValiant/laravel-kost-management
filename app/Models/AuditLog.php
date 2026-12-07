@@ -89,6 +89,34 @@ class AuditLog extends Model
 
     public const EVENT_EXPENSE_DELETED = 'expense.deleted';
 
+    public const EVENT_EXPENSE_RECEIPT_UPLOADED = 'expense.receipt_uploaded';
+
+    public const EVENT_COMPLAINT_CREATED = 'complaint.created';
+
+    public const EVENT_COMPLAINT_UPDATED = 'complaint.updated';
+
+    public const EVENT_COMPLAINT_COMMENT_ADDED = 'complaint.comment_added';
+
+    public const EVENT_USER_ROLE_UPDATED = 'user.role_updated';
+
+    public const EVENT_USER_PROPERTY_ACCESS_UPDATED = 'user.property_access_updated';
+
+    public const EVENT_TWO_FACTOR_ENABLED = 'security.two_factor_enabled';
+
+    public const EVENT_TWO_FACTOR_DISABLED = 'security.two_factor_disabled';
+
+    public const EVENT_TWO_FACTOR_RECOVERY_REGENERATED = 'security.two_factor_recovery_regenerated';
+
+    public const EVENT_ROOMS_IMPORTED = 'room.imported';
+
+    public const EVENT_TENANTS_IMPORTED = 'tenant.imported';
+
+    public const EVENT_DATA_EXPORTED = 'data.exported';
+
+    public const EVENT_BACKUP_CREATED = 'system.backup_created';
+
+    public const EVENT_BACKUP_FAILED = 'system.backup_failed';
+
     public const EVENT_LABELS = [
         self::EVENT_INVOICE_PAID_MANUAL => 'Tagihan ditandai lunas',
         self::EVENT_INVOICE_PAID_MIDTRANS => 'Pembayaran Midtrans diterima',
@@ -130,6 +158,20 @@ class AuditLog extends Model
         self::EVENT_EXPENSE_CREATED => 'Pengeluaran dicatat',
         self::EVENT_EXPENSE_UPDATED => 'Pengeluaran diperbarui',
         self::EVENT_EXPENSE_DELETED => 'Pengeluaran dihapus',
+        self::EVENT_EXPENSE_RECEIPT_UPLOADED => 'Bukti pengeluaran diunggah',
+        self::EVENT_COMPLAINT_CREATED => 'Komplain dibuat',
+        self::EVENT_COMPLAINT_UPDATED => 'Komplain diperbarui',
+        self::EVENT_COMPLAINT_COMMENT_ADDED => 'Komentar komplain ditambahkan',
+        self::EVENT_USER_ROLE_UPDATED => 'Role pengguna diubah',
+        self::EVENT_USER_PROPERTY_ACCESS_UPDATED => 'Akses properti pengguna diubah',
+        self::EVENT_TWO_FACTOR_ENABLED => '2FA diaktifkan',
+        self::EVENT_TWO_FACTOR_DISABLED => '2FA dinonaktifkan',
+        self::EVENT_TWO_FACTOR_RECOVERY_REGENERATED => 'Kode pemulihan 2FA dibuat ulang',
+        self::EVENT_ROOMS_IMPORTED => 'Data kamar diimpor',
+        self::EVENT_TENANTS_IMPORTED => 'Data penghuni diimpor',
+        self::EVENT_DATA_EXPORTED => 'Data diekspor',
+        self::EVENT_BACKUP_CREATED => 'Backup database dibuat',
+        self::EVENT_BACKUP_FAILED => 'Backup database gagal',
     ];
 
     public const CATEGORIES = [
@@ -141,6 +183,11 @@ class AuditLog extends Model
         'tenant' => 'Penghuni',
         'tenant_request' => 'Permintaan penghuni',
         'expense' => 'Pengeluaran',
+        'complaint' => 'Komplain',
+        'user' => 'Pengguna & akses',
+        'security' => 'Keamanan',
+        'data' => 'Impor & ekspor',
+        'system' => 'Sistem',
     ];
 
     protected $fillable = [
@@ -200,6 +247,7 @@ class AuditLog extends Model
                 Room::class => isset($old['room_number']) ? 'Kamar '.$old['room_number'] : 'Kamar #'.$this->auditable_id,
                 Expense::class => $old['title'] ?? 'Pengeluaran #'.$this->auditable_id,
                 User::class => $old['name'] ?? 'Penghuni #'.$this->auditable_id,
+                Complaint::class => $old['title'] ?? 'Komplain #'.$this->auditable_id,
                 Booking::class => isset($old['name'])
                     ? 'Booking #'.$this->auditable_id.' - '.$old['name']
                     : 'Booking #'.$this->auditable_id,
@@ -215,6 +263,7 @@ class AuditLog extends Model
             Expense::class => $this->auditable->title,
             Booking::class => 'Booking #'.$this->auditable_id.' - '.$this->auditable->name,
             User::class => $this->auditable->name,
+            Complaint::class => $this->auditable->title,
             default => class_basename($this->auditable_type).' #'.$this->auditable_id,
         };
     }
@@ -232,6 +281,7 @@ class AuditLog extends Model
             Room::class => route('admin.rooms.edit', $this->auditable),
             Expense::class => route('admin.expenses.edit', $this->auditable),
             User::class => route('admin.tenants.show', $this->auditable),
+            Complaint::class => route('admin.complaints.edit', $this->auditable),
             default => null,
         };
     }

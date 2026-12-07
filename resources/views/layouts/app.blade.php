@@ -15,7 +15,7 @@
 </head>
 <body class="min-h-screen bg-soft font-sans text-ink antialiased">
 @php
-    $isAdmin = Auth::check() && Auth::user()->isAdmin();
+    $isAdmin = Auth::check() && Auth::user()->canAccessAdmin();
     $isTenant = Auth::check() && Auth::user()->isTenant();
     $user = Auth::user();
     $initials = $user ? collect(preg_split('/\s+/', trim($user->name)))->map(fn ($word) => mb_substr($word, 0, 1))->take(2)->implode('') : '';
@@ -32,6 +32,16 @@
         ['label' => 'Permintaan', 'route' => 'admin.requests.index', 'pattern' => 'admin.requests.*', 'icon' => 'file'],
         ['label' => 'Laporan', 'route' => 'admin.reports.index', 'pattern' => 'admin.reports.*', 'icon' => 'chart'],
     ];
+
+    if ($isAdmin) {
+        if ($user->isAdmin()) {
+            $adminNav[] = ['label' => 'Audit', 'route' => 'admin.audit-logs.index', 'pattern' => 'admin.audit-logs.*', 'icon' => 'file'];
+            $adminNav[] = ['label' => 'Pengguna', 'route' => 'admin.users.index', 'pattern' => 'admin.users.*', 'icon' => 'users'];
+            $adminNav[] = ['label' => 'Sistem', 'route' => 'admin.system.index', 'pattern' => 'admin.system.*', 'icon' => 'chart'];
+        }
+
+        $adminNav[] = ['label' => 'Keamanan', 'route' => 'admin.two-factor.setup', 'pattern' => 'admin.two-factor.*', 'icon' => 'file'];
+    }
 
     $tenantNav = [
         ['label' => 'Beranda', 'route' => 'tenant.dashboard', 'pattern' => 'tenant.dashboard', 'icon' => 'home'],

@@ -21,6 +21,9 @@ class TenantController extends Controller
         $status = $request->string('contract_status')->toString();
 
         $tenants = User::where('role', User::ROLE_TENANT)
+            ->when($request->user()->accessiblePropertyIds() !== null, function ($query) use ($request) {
+                $query->whereHas('contracts.room', fn ($roomQuery) => $roomQuery->whereIn('property_id', $request->user()->accessiblePropertyIds() ?? []));
+            })
             ->with(['activeContract.room.property'])
             ->withCount(['contracts as active_contracts_count' => fn ($query) => $query->where('status', Contract::STATUS_ACTIVE)])
             ->when($search !== '', function ($query) use ($search) {

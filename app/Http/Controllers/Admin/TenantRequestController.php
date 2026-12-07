@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
-use App\Models\Contract;
 use App\Models\TenantRequest;
 use App\Services\AuditLogger;
 use App\Services\NotificationService;
@@ -20,8 +19,15 @@ class TenantRequestController extends Controller
         $search = trim((string) $request->string('search'));
         $status = $request->string('status')->toString();
         $type = $request->string('type')->toString();
+        $visiblePropertyIds = $request->user()->accessiblePropertyIds();
 
         $requests = TenantRequest::with(['user', 'contract.room.property', 'preferredRoom.property', 'reviewer'])
+            ->when($visiblePropertyIds !== null, function ($query) use ($visiblePropertyIds) {
+                $query->where(function ($inner) use ($visiblePropertyIds) {
+                    $inner->whereHas('contract.room', fn ($roomQuery) => $roomQuery->whereIn('property_id', $visiblePropertyIds))
+                        ->orWhereHas('preferredRoom', fn ($roomQuery) => $roomQuery->whereIn('property_id', $visiblePropertyIds));
+                });
+            })
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($inner) use ($search) {
                     $inner->whereHas('user', fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))

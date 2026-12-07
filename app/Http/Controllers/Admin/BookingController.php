@@ -19,9 +19,11 @@ class BookingController extends Controller
     {
         $status = $request->string('status')->toString();
         $search = trim((string) $request->string('search'));
+        $visiblePropertyIds = $request->user()->accessiblePropertyIds();
 
         $bookings = Booking::query()
             ->with(['room.property', 'reviewer', 'contract'])
+            ->when($visiblePropertyIds !== null, fn ($query) => $query->whereHas('room', fn ($roomQuery) => $roomQuery->whereIn('property_id', $visiblePropertyIds)))
             ->when(in_array($status, Booking::STATUSES, true), fn ($query) => $query->where('status', $status))
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($inner) use ($search) {

@@ -21,7 +21,7 @@ class InvoiceGenerator
      *
      * @return array{created: int, skipped: int, month: Carbon}
      */
-    public function generate(string $month): array
+    public function generate(string $month, ?array $propertyIds = null): array
     {
         $billingMonth = parse_month($month);
         $billingMonthStart = $billingMonth->copy()->startOfMonth();
@@ -30,8 +30,9 @@ class InvoiceGenerator
         $skipped = 0;
         $newInvoices = [];
 
-        DB::transaction(function () use ($billingMonthStart, $billingMonthEnd, &$created, &$skipped, &$newInvoices) {
+        DB::transaction(function () use ($billingMonthStart, $billingMonthEnd, $propertyIds, &$created, &$skipped, &$newInvoices) {
             Contract::where('status', Contract::STATUS_ACTIVE)
+                ->when($propertyIds !== null, fn ($query) => $query->whereHas('room', fn ($roomQuery) => $roomQuery->whereIn('property_id', $propertyIds)))
                 // Only bill contracts whose rental period overlaps the billing month.
                 // Without this, future contracts (not yet started) and contracts that
                 // already ended would still receive an invoice.

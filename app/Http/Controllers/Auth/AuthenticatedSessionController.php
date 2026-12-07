@@ -26,10 +26,22 @@ class AuthenticatedSessionController extends Controller
     {
         $request->authenticate();
 
+        $user = $request->user();
+
+        if ($user->hasTwoFactorEnabled()) {
+            Auth::guard('web')->logout();
+            $request->session()->regenerate();
+            $request->session()->put('two_factor_user_id', $user->id);
+            $request->session()->put('two_factor_remember', $request->boolean('remember'));
+
+            return redirect()->route('two-factor.challenge');
+        }
+
         $request->session()->regenerate();
+        $request->session()->put('two_factor_passed_user_id', $user->id);
 
         return redirect()->intended(
-            route($request->user()->isAdmin() ? 'admin.dashboard' : 'tenant.dashboard', absolute: false)
+            route($user->canAccessAdmin() ? 'admin.dashboard' : 'tenant.dashboard', absolute: false)
         );
     }
 

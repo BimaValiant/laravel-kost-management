@@ -64,6 +64,9 @@
                                     <td class="td-ui text-right text-[13px] font-semibold tabular-nums">{{ rupiah($expense->amount) }}</td>
                                     <td class="td-ui text-right">
                                         <div class="flex items-center justify-end gap-4 text-[11px] font-semibold">
+                                            @if ($expense->receipt_path)
+                                                <a href="{{ route('files.show', ['expenses', basename($expense->receipt_path)]) }}" target="_blank" class="link">Bukti</a>
+                                            @endif
                                             <a href="{{ route('admin.expenses.edit', $expense) }}" class="link">Edit</a>
                                             <form method="POST" action="{{ route('admin.expenses.destroy', $expense) }}" onsubmit="return confirm('Hapus pengeluaran ini?')">
                                                 @csrf

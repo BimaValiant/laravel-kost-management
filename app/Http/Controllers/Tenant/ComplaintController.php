@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Tenant;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\StoreComplaintRequest;
+use App\Models\AuditLog;
 use App\Models\Complaint;
 use App\Models\Contract;
+use App\Services\AuditLogger;
 use App\Services\NotificationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -53,6 +55,18 @@ class ComplaintController extends Controller
             'status' => Complaint::STATUS_PENDING,
         ]);
 
+        AuditLogger::record(
+            AuditLog::EVENT_COMPLAINT_CREATED,
+            $complaint,
+            "Komplain \"{$complaint->title}\" dibuat.",
+            [],
+            [
+                'room_id' => $complaint->room_id,
+                'title' => $complaint->title,
+                'photo_path' => $complaint->photo_path,
+            ],
+        );
+
         $notifications->complaintCreated($complaint);
 
         return redirect()->route('tenant.complaints.index')
@@ -71,6 +85,14 @@ class ComplaintController extends Controller
             'user_id' => auth()->id(),
             'body' => trim($data['body']),
         ]);
+
+        AuditLogger::record(
+            AuditLog::EVENT_COMPLAINT_COMMENT_ADDED,
+            $complaint,
+            "Komentar ditambahkan pada komplain \"{$complaint->title}\".",
+            [],
+            ['comment_id' => $comment->id, 'body' => $comment->body],
+        );
 
         $notifications->complaintCommentAdded($complaint, $comment);
 
