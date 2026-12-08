@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Complaint;
 use App\Models\Contract;
 use App\Models\Expense;
@@ -35,7 +36,7 @@ class AdminUxFilterTest extends TestCase
             ->assertOk();
     }
 
-    public function test_contract_edit_does_not_change_room_or_status(): void
+    public function test_contract_edit_moves_room_and_keeps_status_guardrail(): void
     {
         $admin = User::where('email', 'admin@kost.test')->firstOrFail();
         $tenant = User::factory()->create(['role' => User::ROLE_TENANT]);
@@ -54,9 +55,15 @@ class AdminUxFilterTest extends TestCase
         $roomA->update(['status' => Room::STATUS_OCCUPIED]);
 
         $this->actingAs($admin)
+            ->get(route('admin.contracts.edit', $contract))
+            ->assertOk()
+            ->assertSee('name="room_id"', false)
+            ->assertSee('Siklus kontrak otomatis');
+
+        $this->actingAs($admin)
             ->put(route('admin.contracts.update', $contract), [
-                'room_id' => $roomB->id, // should be ignored
-                'status' => Contract::STATUS_ENDED, // should be ignored
+                'room_id' => $roomB->id,
+                'status' => Contract::STATUS_ENDED, // still ignored
                 'start_date' => now()->subMonth()->toDateString(),
                 'end_date' => now()->addMonths(2)->toDateString(),
                 'due_day' => 10,
@@ -65,12 +72,24 @@ class AdminUxFilterTest extends TestCase
             ->assertRedirect(route('admin.contracts.index'));
 
         $contract->refresh();
+
+        // Kontrak lama ditutup, bukan sekadar diganti room_id-nya.
         $this->assertSame($roomA->id, $contract->room_id);
-        $this->assertSame(Contract::STATUS_ACTIVE, $contract->status);
-        $this->assertSame(10, $contract->due_day);
-        $this->assertSame('08999999999', $contract->emergency_contact);
-        $this->assertSame(Room::STATUS_OCCUPIED, $roomA->fresh()->status);
-        $this->assertSame(Room::STATUS_AVAILABLE, $roomB->fresh()->status);
+        $this->assertSame(Contract::STATUS_ENDED, $contract->status);
+        $this->assertSame(now()->toDateString(), $contract->end_date->toDateString());
+
+        $newContract = Contract::where('user_id', $tenant->id)
+            ->where('room_id', $roomB->id)
+            ->where('status', Contract::STATUS_ACTIVE)
+            ->firstOrFail();
+
+        $this->assertSame(10, $newContract->due_day);
+        $this->assertSame('08999999999', $newContract->emergency_contact);
+        $this->assertEquals((float) $roomB->price_monthly, (float) $newContract->monthly_rent);
+
+        $this->assertSame(Room::STATUS_AVAILABLE, $roomA->fresh()->status);
+        $this->assertSame(Room::STATUS_OCCUPIED, $roomB->fresh()->status);
+        $this->assertDatabaseHas('audit_logs', ['event' => AuditLog::EVENT_CONTRACT_MOVED]);
     }
 
     public function test_invoice_index_supports_search_and_pagination(): void

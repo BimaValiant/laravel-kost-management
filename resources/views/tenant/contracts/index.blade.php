@@ -194,6 +194,15 @@
                                     </p>
                                 @endif
 
+                                @if ($tenantRequest->newContract)
+                                    <p class="mt-2 text-xs text-slate-600">
+                                        Kontrak baru:
+                                        <a href="{{ route('tenant.contracts.pdf', $tenantRequest->newContract) }}" target="_blank" class="font-semibold text-[#254EDB] underline decoration-[#254EDB]/30 underline-offset-2">
+                                            #KTR-{{ str_pad((string) $tenantRequest->newContract->id, 5, '0', STR_PAD_LEFT) }} &middot; Kamar {{ $tenantRequest->newContract->room?->room_number ?? '-' }}
+                                        </a>
+                                    </p>
+                                @endif
+
                                 @if ($tenantRequest->reason)
                                     <p class="mt-1 text-xs leading-relaxed text-slate-500">Catatan Anda: {{ $tenantRequest->reason }}</p>
                                 @endif

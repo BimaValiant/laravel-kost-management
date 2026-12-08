@@ -90,6 +90,7 @@ Seluruh halaman admin berada di prefix `/admin` dan dilindungi middleware `auth`
 | Penghuni | `/admin/tenants` — daftar penghuni |
 | Impor/ekspor penghuni | `/admin/tenants/import`, `/admin/tenants/export`, `/admin/tenants/import-template` — akun + kontrak aktif sekaligus |
 | Kontrak | `/admin/contracts` — daftar, tambah, edit, akhiri kontrak, ubah harga sewa, dan lihat riwayat perubahan harga |
+| Permintaan penghuni | `/admin/requests` — tinjau dan setujui/tolak permintaan perpanjangan sewa atau pindah kamar |
 | Booking | `/admin/bookings` — tinjau pengajuan, setujui/tolak/batalkan, dan konversi booking menjadi kontrak |
 | Tagihan | `/admin/invoices` — generate tagihan bulanan, catat pembayaran sebagian, batalkan/void, cek pembayaran Midtrans, unduh PDF, dan kirim email |
 | Pengeluaran | `/admin/expenses` — CRUD pengeluaran per properti dengan unggah bukti/nota |
@@ -114,6 +115,10 @@ Catatan perilaku:
 - Invoice dan kwitansi dapat diunduh sebagai PDF tanpa dependency tambahan (`InvoicePdfService`) dan dikirim ke email penghuni (`InvoiceMail`).
 - Harga sewa kontrak disimpan di `monthly_rent` (disinkronkan dengan `rent_amount` untuk kompatibilitas). Setiap perubahan harga dicatat di `contract_price_histories` beserta alasan dan tanggal efektif.
 - Mengakhiri kontrak mengembalikan kamar ke status `available` (jika tidak ada kontrak aktif lain pada kamar tersebut).
+- Saat **mengakhiri kontrak/checkout** (manual maupun otomatis oleh `contracts:expire`), tagihan bulan berjalan yang belum dibayar dipangkas sampai tanggal berakhir dan dihitung ulang secara prorata, sedangkan tagihan bulan-bulan berikutnya yang belum dibayar di-void. Tagihan yang sudah dibayar tidak diubah otomatis agar riwayat pembayaran tetap utuh; admin perlu memproses refund manual bila diperlukan.
+- Menyetujui **permintaan pindah kamar** otomatis mengakhiri kontrak lama, membuat kontrak baru untuk kamar tujuan, dan memindahkan status kamar dalam satu transaksi. Tagihan bulan pindah pada kontrak lama dipangkas sampai H-1 dan dihitung ulang secara prorata; tagihan bulan-bulan berikutnya yang belum dibayar di-void agar tidak menagih ganda. Perpindahan ditolak jika tagihan pada bulan pindah atau setelahnya sudah menerima pembayaran — refund/void tagihan tersebut terlebih dahulu.
+- Permintaan **perpanjangan sewa** hanya dapat disetujui selama kontrak asal masih aktif. Jika kontrak sudah diakhiri, permintaan tetap `pending` dan admin harus menolaknya atau membuat kontrak baru.
+- Setiap penyesuaian/void tagihan otomatis karena checkout atau pindah kamar dikirim ke penghuni sebagai notifikasi aplikasi dan email berisi rincian tagihan yang berubah.
 - Export CSV menggunakan UTF-8 BOM agar terbaca benar di Excel.
 - Impor/ekspor memakai CSV (bisa dibuka/diedit di Excel atau LibreOffice). Setiap impor/ekspor dicatat di audit log. Impor kamar memperbarui baris dengan nomor kamar yang sama; impor penghuni membuat akun `tenant` dan kontrak aktif bila kamar tersedia.
 - Bukti/nota pengeluaran menerima JPG, PNG, WEBP, atau PDF (maks. 4 MB).

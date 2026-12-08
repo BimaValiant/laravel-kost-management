@@ -173,6 +173,64 @@ class NotificationService
         ));
     }
 
+    /**
+     * Kabari penghuni ketika tagihan otomatis disesuaikan/di-void karena
+     * perpindahan kamar atau kontrak berakhir.
+     *
+     * @param  array<int, array{invoice_number: string, billing_month: string, action: 'adjusted'|'voided', old_total: float, new_total: float, reason: string}>  $changes
+     */
+    public function contractInvoicesChanged(Contract $contract, string $context, array $changes): void
+    {
+        if ($changes === []) {
+            return;
+        }
+
+        $contract->loadMissing('user');
+        $tenant = $contract->user;
+
+        if (! $tenant) {
+            return;
+        }
+
+        $lines = array_map(function (array $change): string {
+            if ($change['action'] === 'voided') {
+                return sprintf(
+                    'Tagihan %s (%s) dibatalkan.',
+                    $change['invoice_number'],
+                    $change['billing_month'],
+                );
+            }
+
+            return sprintf(
+                'Tagihan %s (%s) disesuaikan dari %s menjadi %s.',
+                $change['invoice_number'],
+                $change['billing_month'],
+                rupiah($change['old_total']),
+                rupiah($change['new_total']),
+            );
+        }, $changes);
+
+        $this->send($tenant, new AppNotification(
+            title: 'Tagihan disesuaikan',
+            message: sprintf(
+                'Tagihan Anda disesuaikan karena %s. %s',
+                $context,
+                implode(' ', $lines),
+            ),
+            url: route('tenant.invoices.index'),
+            icon: 'receipt',
+            tone: 'warning',
+            meta: [
+                'kind' => 'invoice.adjusted',
+                'contract_id' => $contract->id,
+                'context' => $context,
+                'changes' => $changes,
+            ],
+            mail: true,
+            mailSubject: 'Penyesuaian tagihan kontrak #'.$contract->id,
+        ));
+    }
+
     public function complaintReplied(Complaint $complaint): void
     {
         $complaint->loadMissing('user', 'room');
@@ -283,18 +341,39 @@ class NotificationService
 
     public function tenantRequestUpdated(TenantRequest $tenantRequest): void
     {
-        $tenantRequest->loadMissing('user', 'contract.room');
+        $tenantRequest->loadMissing('user', 'contract.room', 'newContract.room.property');
 
         $approved = $tenantRequest->status === TenantRequest::STATUS_APPROVED;
+        $note = filled($tenantRequest->admin_note)
+            ? ' Catatan admin: '.Str::limit($tenantRequest->admin_note, 140)
+            : '';
 
-        $this->send($tenantRequest->user, new AppNotification(
-            title: $approved ? 'Permintaan disetujui' : 'Permintaan ditolak',
-            message: sprintf(
+        if ($approved && $tenantRequest->newContract) {
+            $newContract = $tenantRequest->newContract;
+
+            $title = 'Pindah kamar disetujui';
+            $message = sprintf(
+                'Permintaan pindah kamar Anda telah disetujui. Kontrak baru #%d aktif untuk kamar %s (%s) mulai %s hingga %s.%s',
+                $newContract->id,
+                $newContract->room?->room_number ?? '-',
+                $newContract->room?->property?->name ?? '-',
+                $newContract->start_date->translatedFormat('d M Y'),
+                $newContract->end_date->translatedFormat('d M Y'),
+                $note,
+            );
+        } else {
+            $title = $approved ? 'Permintaan disetujui' : 'Permintaan ditolak';
+            $message = sprintf(
                 'Permintaan %s Anda %s.%s',
                 strtolower($tenantRequest->typeLabel()),
                 $approved ? 'telah disetujui' : 'belum dapat disetujui',
-                filled($tenantRequest->admin_note) ? ' Catatan admin: '.Str::limit($tenantRequest->admin_note, 140) : '',
-            ),
+                $note,
+            );
+        }
+
+        $this->send($tenantRequest->user, new AppNotification(
+            title: $title,
+            message: $message,
             url: route('tenant.contracts.index'),
             icon: $approved ? 'check-circle' : 'message',
             tone: $approved ? 'success' : 'warning',

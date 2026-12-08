@@ -24,7 +24,7 @@ class ContractController extends Controller
         $activeContract = $contracts->firstWhere('status', Contract::STATUS_ACTIVE);
 
         $requests = $user->tenantRequests()
-            ->with(['contract.room.property', 'preferredRoom.property', 'reviewer'])
+            ->with(['contract.room.property', 'preferredRoom.property', 'newContract.room.property', 'reviewer'])
             ->limit(20)
             ->get();
 

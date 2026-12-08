@@ -13,6 +13,9 @@ use App\Models\Room;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\BookingService;
+use App\Services\ContractInvoiceService;
+use App\Services\NotificationService;
+use App\Services\RoomMoveService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -276,20 +279,46 @@ class ContractController extends Controller
             );
     }
 
-    public function edit(Contract $contract): View
+    public function edit(Request $request, Contract $contract): View
     {
         $contract->load('priceHistories.changedBy');
 
+        $visiblePropertyIds = $request->user()->accessiblePropertyIds();
+
+        // Kamar saat ini tetap ditampilkan, sedangkan kamar tujuan hanya yang
+        // masih tersedia dan berada dalam properti yang dapat diakses.
+        $rooms = Room::with('property')
+            ->where(function ($query) use ($contract, $visiblePropertyIds) {
+                $query->whereKey($contract->room_id)
+                    ->orWhere(function ($inner) use ($visiblePropertyIds) {
+                        $inner->where('status', Room::STATUS_AVAILABLE)
+                            ->when($visiblePropertyIds !== null, fn ($roomQuery) => $roomQuery->whereIn('property_id', $visiblePropertyIds));
+                    });
+            })
+            ->orderBy('room_number')
+            ->get();
+
         return view('admin.contracts.edit', [
             'contract' => $contract,
-            'rooms' => Room::with('property')->orderBy('room_number')->get(),
+            'rooms' => $rooms,
             'statuses' => Contract::STATUSES,
         ]);
     }
 
-    public function update(UpdateContractRequest $request, Contract $contract): RedirectResponse
+    public function update(UpdateContractRequest $request, Contract $contract, RoomMoveService $moves): RedirectResponse
     {
         $data = $request->validated();
+
+        $targetRoomId = isset($data['room_id']) ? (int) $data['room_id'] : (int) $contract->room_id;
+
+        // Mengganti kamar berarti memindahkan penghuni: kontrak lama diakhiri
+        // dan kontrak baru dibuat, bukan sekadar menimpa room_id.
+        if ($targetRoomId !== (int) $contract->room_id) {
+            return $this->moveToRoom($request, $contract, $data, $moves);
+        }
+
+        unset($data['room_id']);
+
         $before = $this->contractSnapshot($contract);
 
         if ($request->hasFile('ktp_photo')) {
@@ -363,7 +392,7 @@ class ContractController extends Controller
         return back()->with('success', 'Masa sewa berhasil diperpanjang hingga '.$newEnd->translatedFormat('d M Y').'.');
     }
 
-    public function end(Contract $contract): RedirectResponse
+    public function end(Contract $contract, ContractInvoiceService $invoices, NotificationService $notifications): RedirectResponse
     {
         if (! $contract->isActive()) {
             return back()->with('error', 'Kontrak ini sudah berakhir.');
@@ -372,8 +401,13 @@ class ContractController extends Controller
         $oldStatus = $contract->status;
         $oldEndDate = $contract->end_date->toDateString();
         $roomStatus = null;
+        $invoiceSummary = ['adjusted' => 0, 'voided' => 0, 'skipped' => 0];
 
-        DB::transaction(function () use ($contract, &$roomStatus) {
+        DB::transaction(function () use ($contract, &$roomStatus, &$invoiceSummary, $invoices) {
+            // Sesuaikan tagihan sebelum kontrak ditutup agar sisa hari huni
+            // dan tagihan bulan berikutnya tidak ikut tertagih.
+            $invoiceSummary = $invoices->prepareForEnd($contract, now());
+
             $contract->update([
                 'status' => Contract::STATUS_ENDED,
                 'end_date' => now()->toDateString(),
@@ -391,16 +425,120 @@ class ContractController extends Controller
         });
 
         $contract->refresh()->loadMissing('user', 'room');
+        $invoiceChanges = $invoices->lastChanges;
+
+        try {
+            $notifications->contractInvoicesChanged(
+                $contract,
+                'kontrak diakhiri per '.$contract->end_date->translatedFormat('d M Y'),
+                $invoiceChanges,
+            );
+        } catch (\Throwable $exception) {
+            // Notifikasi tidak boleh menggagalkan proses checkout yang sudah
+            // tersimpan.
+            report($exception);
+        }
 
         AuditLogger::record(
             AuditLog::EVENT_CONTRACT_ENDED,
             $contract,
             "Kontrak #{$contract->id} ({$contract->user->name}) diakhiri. Kamar {$contract->room->room_number} berstatus {$roomStatus}.",
             ['status' => $oldStatus, 'end_date' => $oldEndDate],
-            ['status' => $contract->status, 'end_date' => $contract->end_date->toDateString(), 'room_status' => $roomStatus],
+            [
+                'status' => $contract->status,
+                'end_date' => $contract->end_date->toDateString(),
+                'room_status' => $roomStatus,
+                'invoices' => $invoiceSummary,
+            ],
         );
 
-        return back()->with('success', 'Kontrak diakhiri dan kamar kembali tersedia.');
+        return back()->with(
+            'success',
+            'Kontrak diakhiri dan kamar kembali tersedia.'.$this->invoiceEndNote($invoiceSummary),
+        );
+    }
+
+    /**
+     * @param  array{adjusted: int, voided: int, skipped: int}  $summary
+     */
+    private function invoiceEndNote(array $summary): string
+    {
+        $parts = [];
+
+        if ($summary['adjusted'] > 0) {
+            $parts[] = $summary['adjusted'].' tagihan disesuaikan';
+        }
+
+        if ($summary['voided'] > 0) {
+            $parts[] = $summary['voided'].' tagihan berikutnya di-void';
+        }
+
+        if ($summary['skipped'] > 0) {
+            $parts[] = $summary['skipped'].' tagihan sudah dibayar (perlu refund manual)';
+        }
+
+        return $parts === [] ? '' : ' Tagihan: '.implode(', ', $parts).'.';
+    }
+
+    /**
+     * Pindahkan kontrak aktif ke kamar lain melalui form edit.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function moveToRoom(
+        UpdateContractRequest $request,
+        Contract $contract,
+        array $data,
+        RoomMoveService $moves,
+    ): RedirectResponse {
+        if (! $contract->isActive()) {
+            return back()->withInput()->with('error', 'Hanya kontrak aktif yang dapat dipindahkan ke kamar lain.');
+        }
+
+        $target = Room::with('property')->find($data['room_id']);
+
+        if (! $target) {
+            return back()->withInput()->with('error', 'Kamar tujuan tidak ditemukan.');
+        }
+
+        if (! $request->user()->canAccessProperty($target->property_id)) {
+            return back()->withInput()->with('error', 'Anda tidak memiliki akses ke properti kamar tujuan.');
+        }
+
+        $newKtpPath = null;
+
+        if ($request->hasFile('ktp_photo')) {
+            $newKtpPath = $request->file('ktp_photo')->store('ktp', 'local');
+        }
+
+        try {
+            $newContract = $moves->execute(
+                source: $contract,
+                target: $target,
+                moveDate: now(),
+                endDate: (string) $data['end_date'],
+                monthlyRent: (float) ($data['monthly_rent'] ?? $data['rent_amount'] ?? $target->price_monthly),
+                dueDay: (int) $data['due_day'],
+                emergencyContact: (string) $data['emergency_contact'],
+                ktpPhotoPath: $newKtpPath,
+            );
+        } catch (ValidationException $e) {
+            if ($newKtpPath) {
+                Storage::disk('local')->delete($newKtpPath);
+            }
+
+            return back()->withInput()->with('error', collect($e->errors())->flatten()->first());
+        }
+
+        return redirect()->route('admin.contracts.index')
+            ->with('success', sprintf(
+                'Penghuni dipindahkan ke kamar %s (%s). Kontrak #%d diakhiri dan kontrak baru #%d aktif.%s',
+                $target->room_number,
+                $target->property?->name ?? '-',
+                $contract->id,
+                $newContract->id,
+                $moves->invoiceSummaryNote(),
+            ));
     }
 
     /**

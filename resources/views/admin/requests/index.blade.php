@@ -90,6 +90,15 @@
                                             {{ $tenantRequest->preferredRoom ? rupiah($tenantRequest->preferredRoom->price_monthly) . '/bulan' : '-' }}).
                                         </p>
                                     @endif
+                                    @if ($tenantRequest->newContract)
+                                        <p class="mt-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs leading-relaxed text-emerald-900">
+                                            <span class="font-semibold">Kontrak baru:</span>
+                                            <a href="{{ route('admin.contracts.edit', $tenantRequest->newContract) }}" class="font-semibold underline decoration-emerald-400 underline-offset-2">
+                                                #{{ $tenantRequest->newContract->id }} &middot; Kamar {{ $tenantRequest->newContract->room?->room_number ?? '-' }}
+                                            </a>
+                                            ({{ $tenantRequest->newContract->room?->property?->name ?? '-' }})
+                                        </p>
+                                    @endif
                                     @if ($tenantRequest->reason)
                                         <p class="mt-1.5 text-xs leading-relaxed text-slate-600">Alasan: {{ $tenantRequest->reason }}</p>
                                     @endif

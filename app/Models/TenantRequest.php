@@ -34,6 +34,7 @@ class TenantRequest extends Model
     protected $fillable = [
         'user_id',
         'contract_id',
+        'new_contract_id',
         'type',
         'status',
         'duration_months',
@@ -61,6 +62,14 @@ class TenantRequest extends Model
         return $this->belongsTo(Contract::class);
     }
 
+    /**
+     * Kontrak baru yang dibuat saat permintaan pindah kamar disetujui.
+     */
+    public function newContract(): BelongsTo
+    {
+        return $this->belongsTo(Contract::class, 'new_contract_id');
+    }
+
     public function preferredRoom(): BelongsTo
     {
         return $this->belongsTo(Room::class, 'preferred_room_id');
@@ -79,6 +88,19 @@ class TenantRequest extends Model
     public function isExtension(): bool
     {
         return $this->type === self::TYPE_EXTENSION;
+    }
+
+    public function isMove(): bool
+    {
+        return $this->type === self::TYPE_MOVE;
+    }
+
+    /**
+     * Permintaan pindah yang sudah dieksekusi dan memiliki kontrak baru.
+     */
+    public function hasExecutedMove(): bool
+    {
+        return $this->isMove() && $this->new_contract_id !== null;
     }
 
     public function typeLabel(): string

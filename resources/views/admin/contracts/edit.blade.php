@@ -12,7 +12,23 @@
             </a>
         </div>
 
-        <form method="POST" action="{{ route('admin.contracts.update', $contract) }}" enctype="multipart/form-data" class="space-y-6">
+        <form method="POST" action="{{ route('admin.contracts.update', $contract) }}" enctype="multipart/form-data" class="space-y-6"
+            x-data="{
+                roomId: {{ (int) old('room_id', $contract->room_id) }},
+                rent: {{ (float) old('monthly_rent', $contract->rent()) }},
+                currentRoomId: {{ (int) $contract->room_id }},
+                syncRoomPrice(event) {
+                    if (this.roomId === this.currentRoomId) {
+                        return;
+                    }
+
+                    const price = event.target.selectedOptions[0]?.dataset.price;
+
+                    if (price) {
+                        this.rent = Number(price);
+                    }
+                }
+            }">
             @csrf
             @method('PUT')
 
@@ -28,8 +44,8 @@
                 </div>
 
                 <div class="mt-7 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3.5 text-sm leading-relaxed text-slate-700">
-                    <p class="font-semibold text-[#254EDB]">Guardrail siklus kontrak</p>
-                    <p class="mt-1">Perubahan kamar/status kontrak tidak dilakukan lewat edit ini. Gunakan aksi <span class="font-semibold">Perpanjang Sewa</span> atau <span class="font-semibold">Akhiri Sewa / Checkout</span> di daftar kontrak agar status kamar tetap konsisten.</p>
+                    <p class="font-semibold text-[#254EDB]">Siklus kontrak otomatis</p>
+                    <p class="mt-1">Mengganti kamar berarti memindahkan penghuni: kontrak lama diakhiri hari ini dan kontrak baru dibuat untuk kamar tujuan. Status kontrak tidak diubah dari halaman ini; gunakan aksi <span class="font-semibold">Perpanjang Sewa</span> atau <span class="font-semibold">Akhiri Sewa / Checkout</span> di daftar kontrak.</p>
                 </div>
 
                 <div class="mt-7 grid grid-cols-1 gap-6 sm:grid-cols-2">
@@ -37,8 +53,18 @@
                         <div class="field bg-slate-50 text-slate-700">{{ $contract->user->name }} &middot; {{ $contract->user->email }}</div>
                     </x-ui.field>
 
-                    <x-ui.field label="Kamar" class="sm:col-span-2">
-                        <div class="field bg-slate-50 text-slate-700">{{ $contract->room->property->name }} &mdash; {{ $contract->room->room_number }} ({{ Str::headline($contract->room->status) }})</div>
+                    <x-ui.field label="Kamar" for="room_id" class="sm:col-span-2" hint="Kamar saat ini dan kamar yang masih tersedia. Jika kamar diganti, kontrak baru dimulai hari ini, tanggal selesai mengikuti isian di bawah, dan harga sewa otomatis mengikuti harga kamar tujuan. Tagihan bulan berjalan pada kontrak lama dipangkas sampai H-1 dan tagihan bulan berikutnya yang belum dibayar di-void.">
+                        @if ($contract->isActive())
+                            <select id="room_id" name="room_id" class="field" x-model.number="roomId" @change="syncRoomPrice($event)">
+                                @foreach ($rooms as $room)
+                                    <option value="{{ $room->id }}" data-price="{{ (float) $room->price_monthly }}" @selected((int) old('room_id', $contract->room_id) === $room->id)>
+                                        {{ $room->property->name }} &mdash; {{ $room->room_number }} ({{ Str::headline($room->status) }}) &middot; {{ rupiah($room->price_monthly) }}/bulan
+                                    </option>
+                                @endforeach
+                            </select>
+                        @else
+                            <div class="field bg-slate-50 text-slate-700">{{ $contract->room->property->name }} &mdash; {{ $contract->room->room_number }} ({{ Str::headline($contract->room->status) }})</div>
+                        @endif
                     </x-ui.field>
 
                     <x-ui.field label="Status kontrak">
@@ -53,8 +79,8 @@
                         </select>
                     </x-ui.field>
 
-                    <x-ui.field label="Harga sewa per bulan (Rp)" for="monthly_rent" hint="Harga terkunci di kontrak. Tagihan baru memakai harga ini; tagihan yang sudah terbit tidak berubah.">
-                        <input type="number" id="monthly_rent" name="monthly_rent" min="0" step="1000" value="{{ old('monthly_rent', (float) $contract->rent()) }}" required class="field tabular-nums">
+                    <x-ui.field label="Harga sewa per bulan (Rp)" for="monthly_rent" hint="Harga terkunci di kontrak. Tagihan baru memakai harga ini; tagihan yang sudah terbit tidak berubah. Saat kamar diganti, harga otomatis mengikuti kamar tujuan dan masih dapat disesuaikan.">
+                        <input type="number" id="monthly_rent" name="monthly_rent" min="0" step="1000" value="{{ old('monthly_rent', (float) $contract->rent()) }}" required class="field tabular-nums" x-model.number="rent">
                     </x-ui.field>
 
                     <x-ui.field label="Alasan perubahan harga (opsional)" for="price_change_reason" hint="Dicatat pada riwayat perubahan harga.">
@@ -65,8 +91,8 @@
                         <input type="date" id="effective_date" name="effective_date" value="{{ old('effective_date') }}" class="field">
                     </x-ui.field>
 
-                    <x-ui.field label="Tanggal mulai sewa" for="start_date">
-                        <input type="date" id="start_date" name="start_date" value="{{ old('start_date', $contract->start_date->toDateString()) }}" required class="field">
+                    <x-ui.field label="Tanggal mulai sewa" for="start_date" hint="Saat kamar diganti, kontrak baru otomatis dimulai hari ini sehingga isian ini tidak dipakai.">
+                        <input type="date" id="start_date" name="start_date" value="{{ old('start_date', $contract->start_date->toDateString()) }}" required class="field" x-bind:readonly="roomId !== currentRoomId">
                     </x-ui.field>
                     <x-ui.field label="Tanggal selesai sewa" for="end_date">
                         <input type="date" id="end_date" name="end_date" value="{{ old('end_date', $contract->end_date->toDateString()) }}" required class="field">

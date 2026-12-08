@@ -47,6 +47,8 @@ class AuditLog extends Model
 
     public const EVENT_CONTRACT_ENDED = 'contract.ended';
 
+    public const EVENT_CONTRACT_MOVED = 'contract.moved';
+
     public const EVENT_BOOKING_CREATED = 'booking.created';
 
     public const EVENT_BOOKING_APPROVED = 'booking.approved';
@@ -137,6 +139,7 @@ class AuditLog extends Model
         self::EVENT_CONTRACT_UPDATED => 'Kontrak diperbarui',
         self::EVENT_CONTRACT_EXTENDED => 'Kontrak diperpanjang',
         self::EVENT_CONTRACT_ENDED => 'Kontrak diakhiri',
+        self::EVENT_CONTRACT_MOVED => 'Pindah kamar',
         self::EVENT_BOOKING_CREATED => 'Booking dibuat',
         self::EVENT_BOOKING_APPROVED => 'Booking disetujui',
         self::EVENT_BOOKING_CONVERTED => 'Booking menjadi kontrak',
@@ -229,7 +232,8 @@ class AuditLog extends Model
             str_contains($this->event, 'failed'), str_contains($this->event, 'ignored'),
             str_contains($this->event, 'refunded'), str_contains($this->event, 'chargeback') => 'alert',
             str_contains($this->event, 'paid'), str_contains($this->event, 'created'),
-            str_contains($this->event, 'approved'), str_contains($this->event, 'converted') => 'live',
+            str_contains($this->event, 'approved'), str_contains($this->event, 'converted'),
+            str_contains($this->event, 'moved') => 'live',
             str_contains($this->event, 'pending') => 'warn',
             str_contains($this->event, 'cancelled'), str_contains($this->event, 'expired'),
             str_contains($this->event, 'status_changed') => 'warn',

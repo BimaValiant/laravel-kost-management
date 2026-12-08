@@ -16,6 +16,7 @@ class UpdateContractRequest extends FormRequest
         return [
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after:start_date'],
+            'room_id' => ['sometimes', 'required', 'integer', 'exists:rooms,id'],
             'due_day' => ['required', 'integer', 'min:1', 'max:31'],
             // monthly_rent adalah nama baru; rent_amount tetap diterima agar
             // form/klien lama tidak langsung rusak.

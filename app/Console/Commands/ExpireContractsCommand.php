@@ -6,9 +6,11 @@ use App\Models\AuditLog;
 use App\Models\Contract;
 use App\Models\Room;
 use App\Services\AuditLogger;
+use App\Services\ContractInvoiceService;
 use App\Services\NotificationService;
 use App\Services\WhatsAppService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class ExpireContractsCommand extends Command
@@ -20,13 +22,13 @@ class ExpireContractsCommand extends Command
 
     protected $description = 'Akhiri kontrak aktif yang melewati end_date dan kirim pengingat H-30/H-7/H-1';
 
-    public function handle(NotificationService $notifications, WhatsAppService $whatsapp): int
+    public function handle(NotificationService $notifications, WhatsAppService $whatsapp, ContractInvoiceService $invoices): int
     {
         $today = $this->option('date')
             ? now()->parse($this->option('date'))->startOfDay()
             : now()->startOfDay();
 
-        $expiredCount = $this->expirePastContracts($today, $notifications, $whatsapp);
+        $expiredCount = $this->expirePastContracts($today, $notifications, $whatsapp, $invoices);
         $remindedCount = $this->sendExpiringReminders($today, $notifications, $whatsapp);
 
         $this->info(sprintf(
@@ -38,7 +40,7 @@ class ExpireContractsCommand extends Command
         return self::SUCCESS;
     }
 
-    private function expirePastContracts(\Illuminate\Support\Carbon $today, NotificationService $notifications, WhatsAppService $whatsapp): int
+    private function expirePastContracts(Carbon $today, NotificationService $notifications, WhatsAppService $whatsapp, ContractInvoiceService $invoices): int
     {
         $contracts = Contract::query()
             ->where('status', Contract::STATUS_ACTIVE)
@@ -48,8 +50,11 @@ class ExpireContractsCommand extends Command
 
         foreach ($contracts as $contract) {
             $roomStatus = null;
+            $invoiceSummary = ['adjusted' => 0, 'voided' => 0, 'skipped' => 0];
 
-            DB::transaction(function () use ($contract, &$roomStatus) {
+            DB::transaction(function () use ($contract, &$roomStatus, &$invoiceSummary, $invoices) {
+                $invoiceSummary = $invoices->prepareForEnd($contract, $contract->end_date);
+
                 $contract->update(['status' => Contract::STATUS_ENDED]);
 
                 $room = $contract->room;
@@ -64,6 +69,17 @@ class ExpireContractsCommand extends Command
             });
 
             $contract->refresh()->loadMissing('user', 'room');
+            $invoiceChanges = $invoices->lastChanges;
+
+            try {
+                $notifications->contractInvoicesChanged(
+                    $contract,
+                    'kontrak berakhir per '.$contract->end_date->translatedFormat('d M Y'),
+                    $invoiceChanges,
+                );
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
 
             AuditLogger::record(
                 AuditLog::EVENT_CONTRACT_ENDED,
@@ -77,7 +93,11 @@ class ExpireContractsCommand extends Command
                     $roomStatus,
                 ),
                 ['status' => Contract::STATUS_ACTIVE],
-                ['status' => Contract::STATUS_ENDED, 'room_status' => $roomStatus],
+                [
+                    'status' => Contract::STATUS_ENDED,
+                    'room_status' => $roomStatus,
+                    'invoices' => $invoiceSummary,
+                ],
             );
 
             $notifications->contractExpired($contract);
@@ -87,7 +107,7 @@ class ExpireContractsCommand extends Command
         return $contracts->count();
     }
 
-    private function sendExpiringReminders(\Illuminate\Support\Carbon $today, NotificationService $notifications, WhatsAppService $whatsapp): int
+    private function sendExpiringReminders(Carbon $today, NotificationService $notifications, WhatsAppService $whatsapp): int
     {
         $sent = 0;
 
